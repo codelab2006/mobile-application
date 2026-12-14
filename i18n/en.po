@@ -1,0 +1,16 @@
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "MENU_START_GAME"
+msgstr "Start Game"
+
+msgid "MENU_EXIT"
+msgstr "Exit"
+
+msgid "GAME_LOADING"
+msgstr "Creating world..."
+
+msgid "GAME_LOAD_FAILED"
+msgstr "Failed to load the game."

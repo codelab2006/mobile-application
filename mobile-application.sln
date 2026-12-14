@@ -1,0 +1,52 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "mobile-application", "mobile-application.csproj", "{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Debug|x64 = Debug|x64
+		Debug|x86 = Debug|x86
+		ExportDebug|Any CPU = ExportDebug|Any CPU
+		ExportRelease|Any CPU = ExportRelease|Any CPU
+		Release|Any CPU = Release|Any CPU
+		ExportDebug|x64 = ExportDebug|x64
+		ExportRelease|x64 = ExportRelease|x64
+		Release|x64 = Release|x64
+		ExportDebug|x86 = ExportDebug|x86
+		ExportRelease|x86 = ExportRelease|x86
+		Release|x86 = Release|x86
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Debug|x64.Build.0 = Debug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Debug|x86.Build.0 = Debug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportDebug|Any CPU.ActiveCfg = ExportDebug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportRelease|Any CPU.ActiveCfg = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Release|Any CPU.ActiveCfg = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportDebug|Any CPU.Build.0 = ExportDebug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportRelease|Any CPU.Build.0 = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Release|Any CPU.Build.0 = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportDebug|x64.ActiveCfg = ExportDebug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportRelease|x64.ActiveCfg = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Release|x64.ActiveCfg = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportDebug|x64.Build.0 = ExportDebug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportRelease|x64.Build.0 = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Release|x64.Build.0 = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportDebug|x86.ActiveCfg = ExportDebug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportRelease|x86.ActiveCfg = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Release|x86.ActiveCfg = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportDebug|x86.Build.0 = ExportDebug|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.ExportRelease|x86.Build.0 = ExportRelease|Any CPU
+		{AB2365D6-9C7A-49F5-A9A9-60FE3320AB55}.Release|x86.Build.0 = ExportRelease|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

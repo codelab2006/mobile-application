@@ -1,0 +1,16 @@
+msgid ""
+msgstr ""
+"Language: zh_Hans\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "MENU_START_GAME"
+msgstr "开始游戏"
+
+msgid "MENU_EXIT"
+msgstr "退出"
+
+msgid "GAME_LOADING"
+msgstr "正在创建世界…"
+
+msgid "GAME_LOAD_FAILED"
+msgstr "游戏加载失败"
