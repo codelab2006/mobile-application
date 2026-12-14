@@ -10,6 +10,9 @@ msgid "MENU_EXIT"
 msgstr "Exit"
 
 msgid "GAME_LOADING"
+msgstr "Loading resources..."
+
+msgid "GAME_CREATING_WORLD"
 msgstr "Creating world..."
 
 msgid "GAME_LOAD_FAILED"

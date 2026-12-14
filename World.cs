@@ -1,3 +1,61 @@
+namespace GameApplication;
+
 public sealed class World
 {
+    private readonly WorldUnit[,] _units = new WorldUnit[1200, 4200];
+
+    public int Rows => _units.GetLength(0);
+    public int Columns => _units.GetLength(1);
+    public int HorizonRow => Rows / 2;
+
+    public int CellSize { get; } = 32;
+    public int Width => Columns * CellSize;
+    public int Height => Rows * CellSize;
+    public int HorizonY => HorizonRow * CellSize;
+
+    public WorldUnit this[int row, int column] => _units[row, column];
+
+    public World()
+    {
+        // 地表以上保留数组默认值，三层均为 None。
+        var ground = new WorldUnit(UnitSBG.Black, UnitBG.Dirt, UnitFG.Dirt);
+        for (int row = HorizonRow; row < Rows; row++)
+        {
+            for (int column = 0; column < Columns; column++)
+                _units[row, column] = ground;
+        }
+    }
+
+    public void AddLayer(int row, int column)
+    {
+        if (!Contains(row, column))
+            return;
+
+        ref var unit = ref _units[row, column];
+        if (unit.SBG == UnitSBG.None)
+            unit = new WorldUnit(UnitSBG.Black, unit.BG, unit.FG);
+        else if (unit.BG == UnitBG.None)
+            unit = new WorldUnit(unit.SBG, UnitBG.Dirt, unit.FG);
+        else if (unit.FG == UnitFG.None)
+            unit = new WorldUnit(unit.SBG, unit.BG, UnitFG.Dirt);
+    }
+
+    public void RemoveLayer(int row, int column)
+    {
+        if (!Contains(row, column))
+            return;
+
+        ref var unit = ref _units[row, column];
+        if (unit.FG != UnitFG.None)
+            unit = new WorldUnit(unit.SBG, unit.BG, UnitFG.None);
+        else if (unit.BG != UnitBG.None)
+            unit = new WorldUnit(unit.SBG, UnitBG.None, unit.FG);
+        else if (unit.SBG != UnitSBG.None)
+            unit = default;
+    }
+
+    private bool Contains(int row, int column)
+    {
+        return row >= 0 && row < Rows && column >= 0 && column < Columns;
+    }
 }

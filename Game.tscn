@@ -1,11 +1,31 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://Game.cs" id="GameScript"]
+[ext_resource type="Script" path="res://WorldRenderer.cs" id="WorldRendererScript"]
 
 [node name="Game" type="Node2D"]
 script = ExtResource("GameScript")
 
+[node name="WorldRenderer" type="Node2D" parent="."]
+texture_filter = 1
+script = ExtResource("WorldRendererScript")
+
+[node name="Player" type="Node2D" parent="."]
+
+[node name="Body" type="Polygon2D" parent="Player"]
+polygon = PackedVector2Array(-11.5, -26.5, 11.5, -26.5, 11.5, 26.5, -11.5, 26.5)
+
+[node name="Camera2D" type="Camera2D" parent="Player"]
+
 [node name="Loading" type="CanvasLayer" parent="."]
+
+[node name="Background" type="ColorRect" parent="Loading"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 1)
 
 [node name="Status" type="Label" parent="Loading"]
 anchors_preset = 15

@@ -1,5 +1,7 @@
 using Godot;
 
+namespace GameApplication;
+
 public partial class Menu : Control
 {
     public override void _Ready()

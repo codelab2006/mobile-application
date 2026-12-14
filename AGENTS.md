@@ -83,5 +83,8 @@
 | 私有实例字段             | `_camelCase`        |
 | 私有静态可变字段         | `s_camelCase`       |
 | 属性、方法、静态只读字段 | `PascalCase`        |
+| 命名元组的元素           | `PascalCase`        |
 | 参数、局部变量           | `camelCase`         |
 | 接口                     | `I` 加 `PascalCase` |
+
+命名元组的元素名使用 `PascalCase`，例如 `(Texture2D Sbg, Texture2D Bg, Texture2D Fg)`。持有元组的局部变量和解构得到的局部变量使用 `camelCase`，例如通过 `atlases.Sbg` 读取元素，或用 `var (sbg, bg, fg) = atlases;` 解构。

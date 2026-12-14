@@ -1,5 +1,7 @@
 using Godot;
 
+namespace GameApplication;
+
 public partial class Main : Node2D
 {
     public override void _Ready()
