@@ -18,6 +18,7 @@ public partial class Game : Node2D
         var status = loading.GetNode<Label>("Status");
         var renderer = GetNode<WorldRenderer>("WorldRenderer");
         var lighting = GetNode<WorldLighting>("Background/Sky");
+        var inventory = GetNode<Inventory>("InventoryLayer/Inventory");
         var map = GetNode<WorldMap>("MapLayer/WorldMap");
         _player = GetNode<Player>("Player");
         var playerVisual = _player.GetNode<PlayerVisual>("Visual");
@@ -58,6 +59,7 @@ public partial class Game : Node2D
                 _player.Initialize(world, terrain);
                 map.Initialize(world, _player);
                 _world = world;
+                inventory.Show();
                 loading.Hide();
             }
         }
