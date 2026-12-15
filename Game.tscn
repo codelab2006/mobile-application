@@ -2,6 +2,8 @@
 
 [ext_resource type="Script" path="res://Game.cs" id="GameScript"]
 [ext_resource type="Script" path="res://WorldRenderer.cs" id="WorldRendererScript"]
+[ext_resource type="PackedScene" path="res://Player.tscn" id="PlayerScene"]
+[ext_resource type="Script" path="res://TerrainCollision.cs" id="TerrainCollisionScript"]
 
 [node name="Game" type="Node2D"]
 script = ExtResource("GameScript")
@@ -10,12 +12,10 @@ script = ExtResource("GameScript")
 texture_filter = 1
 script = ExtResource("WorldRendererScript")
 
-[node name="Player" type="Node2D" parent="."]
+[node name="TerrainCollision" type="StaticBody2D" parent="."]
+script = ExtResource("TerrainCollisionScript")
 
-[node name="Body" type="Polygon2D" parent="Player"]
-polygon = PackedVector2Array(-11.5, -26.5, 11.5, -26.5, 11.5, 26.5, -11.5, 26.5)
-
-[node name="Camera2D" type="Camera2D" parent="Player"]
+[node name="Player" parent="." instance=ExtResource("PlayerScene")]
 
 [node name="Loading" type="CanvasLayer" parent="."]
 

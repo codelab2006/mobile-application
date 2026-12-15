@@ -1,0 +1,111 @@
+using Godot;
+
+namespace GameApplication;
+
+public partial class Player : CharacterBody2D
+{
+    private readonly float _startSpeed = 50f;
+    private readonly float _acceleration = 100f;
+    private readonly float _damping = 17.260925f;
+    private readonly float _gravity = 600f;
+    private readonly float _jumpSpeed = 360f;
+    private readonly float _riseAcceleration = 900f;
+    private readonly float _maxSpeed = 800f;
+
+    private PlayerVisual _visual = null!;
+    private RectangleShape2D _shape = null!;
+    private TerrainCollision _terrain = null!;
+    private World _world = null!;
+
+    public override void _Ready()
+    {
+        _visual = GetNode<PlayerVisual>("Visual");
+        _shape = (RectangleShape2D)GetNode<CollisionShape2D>("Collider").Shape;
+        SetPhysicsProcess(false);
+    }
+
+    public void Initialize(World world, TerrainCollision terrain)
+    {
+        _world = world;
+        _terrain = terrain;
+        _terrain.Initialize(world.CellSize);
+        SetPhysicsProcess(true);
+    }
+
+    public void ApplyAppearance(PlayerAppearance appearance)
+    {
+        _visual.ApplyAppearance(appearance);
+    }
+
+    public bool OverlapsCell(Vector2I cell)
+    {
+        var bounds = new Rect2(Position - _shape.Size / 2, _shape.Size);
+        return bounds.Intersects(new Rect2(cell * _world.CellSize, Vector2.One * _world.CellSize));
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        float dt = (float)delta;
+        _terrain.UpdateAround(_world, Position);
+        float direction = Input.GetAxis("move_left", "move_right");
+        float horizontal = UpdateHorizontalSpeed(direction, dt);
+        float vertical = Velocity.Y + _gravity * dt;
+        bool rising = Input.IsActionPressed("rise");
+        if (IsOnFloor() && (rising || Input.IsActionPressed("jump")))
+            vertical -= _jumpSpeed;
+        if (rising)
+            vertical -= _riseAcceleration * dt;
+
+        Velocity = new Vector2(horizontal, Mathf.Clamp(vertical, -_maxSpeed, _maxSpeed));
+        bool walking = IsOnFloor() && vertical >= 0 && horizontal != 0;
+        var forward = new Vector2(horizontal * dt, 0);
+        bool steppedUp = walking && TestMove(GlobalTransform, forward) && CanStepUp(forward);
+        if (steppedUp)
+        {
+            Position += Vector2.Up * _world.CellSize;
+            // 先水平跨过棱角，避免重力使角色撞到台阶侧面。
+            Velocity = new Vector2(horizontal, 0);
+        }
+
+        MoveAndSlide();
+        if (steppedUp && !IsOnFloor())
+        {
+            // 恰好落在棱角时，沿前进方向补足安全边距，让脚底与台阶接触。
+            MoveAndCollide(Vector2.Right * Mathf.Sign(horizontal) * SafeMargin);
+            ApplyFloorSnap();
+        }
+        if (IsOnWall() && horizontal * GetWallNormal().X < 0)
+        {
+            // 安全边距可能使角色在真正跨过台阶前一帧就触墙，保留速度到下一帧。
+            var probe = forward + Vector2.Right * Mathf.Sign(horizontal) * SafeMargin;
+            bool approachingStep = walking && IsOnFloor() && CanStepUp(probe);
+            Velocity = new Vector2(approachingStep ? horizontal : 0, Velocity.Y);
+        }
+        if (IsOnCeiling() && Velocity.Y < 0)
+            Velocity = new Vector2(Velocity.X, 0);
+
+        float ratio = Mathf.Clamp((Mathf.Abs(Velocity.X) - _startSpeed) / (_maxSpeed - _startSpeed), 0, 1);
+        _visual.UpdatePose(IsOnFloor(), Velocity.X, ratio, dt);
+    }
+
+    private float UpdateHorizontalSpeed(float direction, float dt)
+    {
+        float speed = Velocity.X;
+        if ((IsOnFloor() && direction == 0) || speed * direction < 0)
+        {
+            speed *= Mathf.Exp(-_damping * dt);
+            return Mathf.Abs(speed) < 1 ? 0 : speed;
+        }
+
+        if (speed == 0)
+            return direction * _startSpeed;
+
+        return Mathf.Clamp(speed + direction * _acceleration * dt, -_maxSpeed, _maxSpeed);
+    }
+
+    private bool CanStepUp(Vector2 forward)
+    {
+        var up = Vector2.Up * _world.CellSize;
+        return !TestMove(GlobalTransform, up) && !TestMove(GlobalTransform.Translated(up), forward);
+    }
+}

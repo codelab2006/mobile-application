@@ -8,7 +8,7 @@ public sealed class World
     public int Columns => _units.GetLength(1);
     public int HorizonRow => Rows / 2;
 
-    public int CellSize { get; } = 32;
+    public int CellSize { get; } = 16;
     public int Width => Columns * CellSize;
     public int Height => Rows * CellSize;
     public int HorizonY => HorizonRow * CellSize;
@@ -26,7 +26,12 @@ public sealed class World
         }
     }
 
-    public void AddLayer(int row, int column)
+    public bool IsSolid(int row, int column)
+    {
+        return !Contains(row, column) || _units[row, column].FG != UnitFG.None;
+    }
+
+    public void AddLayer(int row, int column, bool allowForeground = true)
     {
         if (!Contains(row, column))
             return;
@@ -36,7 +41,7 @@ public sealed class World
             unit = new WorldUnit(UnitSBG.Black, unit.BG, unit.FG);
         else if (unit.BG == UnitBG.None)
             unit = new WorldUnit(unit.SBG, UnitBG.Dirt, unit.FG);
-        else if (unit.FG == UnitFG.None)
+        else if (allowForeground && unit.FG == UnitFG.None)
             unit = new WorldUnit(unit.SBG, unit.BG, UnitFG.Dirt);
     }
 

@@ -19,10 +19,10 @@ config/icon="res://icon.svg"
 
 [display]
 
-window/size/viewport_width=2400
-window/size/viewport_height=1080
-window/size/window_width_override=1200
-window/size/window_height_override=540
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/window_width_override=1600
+window/size/window_height_override=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=0
@@ -34,6 +34,28 @@ project/assembly_name="mobile-application"
 [gui]
 
 common/auto_focus_strategy=1
+
+[input]
+
+move_left={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":65)]
+}
+
+move_right={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":68)]
+}
+
+rise={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":87)]
+}
+
+jump={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":32)]
+}
 
 [input_devices]
 

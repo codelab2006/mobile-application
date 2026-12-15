@@ -6,7 +6,7 @@ namespace GameApplication;
 public partial class WorldRenderer : Node2D
 {
     private readonly int _tileSize = 48;
-    private readonly int _backgroundPadding = 8;
+    private readonly int _backgroundPadding = 4;
     private World? _world;
     private Texture2D _sbg = null!;
     private Texture2D _bg = null!;

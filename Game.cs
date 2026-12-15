@@ -7,26 +7,33 @@ namespace GameApplication;
 public partial class Game : Node2D
 {
     private World? _world;
+    private Player _player = null!;
 
     public override async void _Ready()
     {
         var loading = GetNode<CanvasLayer>("Loading");
         var status = loading.GetNode<Label>("Status");
         var renderer = GetNode<WorldRenderer>("WorldRenderer");
-        var player = GetNode<Node2D>("Player");
-        var camera = player.GetNode<Camera2D>("Camera2D");
+        _player = GetNode<Player>("Player");
+        var terrain = GetNode<TerrainCollision>("TerrainCollision");
+        var camera = _player.GetNode<Camera2D>("Camera2D");
         try
         {
-            var (sbg, bg, fg) = await LoadAtlasesAsync(GetTree());
+            var tree = GetTree();
+            var atlases = LoadAtlasesAsync(tree);
+            var appearance = LoadDefaultAppearanceAsync(tree);
+            await Task.WhenAll(atlases, appearance);
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
+            var (sbg, bg, fg) = await atlases;
+            _player.ApplyAppearance(await appearance);
             status.Text = "GAME_CREATING_WORLD";
             var world = await Task.Run(() => new World());
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
-            player.Position = new Vector2(world.Width / 2f, world.HorizonY - 5 * world.CellSize);
+            _player.Position = new Vector2(world.Width / 2f, world.HorizonY - 5 * world.CellSize);
             camera.LimitEnabled = true;
             camera.LimitLeft = 0;
             camera.LimitTop = 0;
@@ -40,6 +47,7 @@ public partial class Game : Node2D
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (IsInstanceValid(loading) && loading.IsInsideTree())
             {
+                _player.Initialize(world, terrain);
                 _world = world;
                 loading.Hide();
             }
@@ -62,7 +70,7 @@ public partial class Game : Node2D
 
         var cell = (Vector2I)(MakeCanvasPositionLocal(click.Position) / _world.CellSize).Floor();
         if (click.ButtonIndex == MouseButton.Left)
-            _world.AddLayer(cell.Y, cell.X);
+            _world.AddLayer(cell.Y, cell.X, allowForeground: !_player.OverlapsCell(cell));
         else
             _world.RemoveLayer(cell.Y, cell.X);
 
@@ -71,14 +79,25 @@ public partial class Game : Node2D
 
     private static async Task<(Texture2D Sbg, Texture2D Bg, Texture2D Fg)> LoadAtlasesAsync(SceneTree tree)
     {
-        var sbg = LoadAtlasAsync(tree, "res://Assets/Terrain/world-sbg-units.png");
-        var bg = LoadAtlasAsync(tree, "res://Assets/Terrain/world-bg-units.png");
-        var fg = LoadAtlasAsync(tree, "res://Assets/Terrain/world-fg-units.png");
+        var sbg = LoadTextureAsync(tree, "res://Assets/Terrain/world-sbg-units.png");
+        var bg = LoadTextureAsync(tree, "res://Assets/Terrain/world-bg-units.png");
+        var fg = LoadTextureAsync(tree, "res://Assets/Terrain/world-fg-units.png");
         await Task.WhenAll(sbg, bg, fg);
         return (await sbg, await bg, await fg);
     }
 
-    private static async Task<Texture2D> LoadAtlasAsync(SceneTree tree, string path)
+    private static async Task<PlayerAppearance> LoadDefaultAppearanceAsync(SceneTree tree)
+    {
+        var head = LoadTextureAsync(tree, "res://Assets/Player/player-head.png");
+        var body = LoadTextureAsync(tree, "res://Assets/Player/player-body.png");
+        var hand = LoadTextureAsync(tree, "res://Assets/Player/player-hand.png");
+        var runHand = LoadTextureAsync(tree, "res://Assets/Player/player-walk-hand.png");
+        var leg = LoadTextureAsync(tree, "res://Assets/Player/player-leg.png");
+        await Task.WhenAll(head, body, hand, runHand, leg);
+        return new PlayerAppearance(await head, await body, await hand, await runHand, await leg);
+    }
+
+    private static async Task<Texture2D> LoadTextureAsync(SceneTree tree, string path)
     {
         var error = ResourceLoader.LoadThreadedRequest(path, nameof(Texture2D));
         if (error != Error.Ok)
