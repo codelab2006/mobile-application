@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://Game.cs" id="GameScript"]
+[ext_resource type="Script" path="res://WorldMap.cs" id="WorldMapScript"]
 [ext_resource type="Script" path="res://WorldRenderer.cs" id="WorldRendererScript"]
 [ext_resource type="Script" path="res://WorldLighting.cs" id="WorldLightingScript"]
 [ext_resource type="PackedScene" path="res://Player.tscn" id="PlayerScene"]
@@ -49,6 +50,23 @@ script = ExtResource("WorldRendererScript")
 script = ExtResource("TerrainCollisionScript")
 
 [node name="Player" parent="." instance=ExtResource("PlayerScene")]
+
+[node name="MapLayer" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="WorldMap" type="Control" parent="MapLayer"]
+visible = false
+process_mode = 3
+process_priority = 2
+process_physics_priority = 1
+texture_filter = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("WorldMapScript")
 
 [node name="Loading" type="CanvasLayer" parent="."]
 

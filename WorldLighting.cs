@@ -1,3 +1,4 @@
+using System;
 using Godot;
 
 namespace GameApplication;
@@ -22,9 +23,9 @@ public partial class WorldLighting : ColorRect
     {
         _world = world;
         _sky.Shader = GD.Load<Shader>("res://Sky.gdshader")
-            ?? throw new System.InvalidOperationException("Failed to load sky shader.");
+            ?? throw new InvalidOperationException("Failed to load sky shader.");
         _ambient.Shader = GD.Load<Shader>("res://Ambient.gdshader")
-            ?? throw new System.InvalidOperationException("Failed to load ambient shader.");
+            ?? throw new InvalidOperationException("Failed to load ambient shader.");
         _sky.SetShaderParameter("horizon_ratio", (float)world.HorizonY / world.Height);
         Material = _sky;
         terrain.Material = playerVisual.Material = _ambient;

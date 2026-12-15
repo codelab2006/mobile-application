@@ -18,6 +18,7 @@ public partial class Game : Node2D
         var status = loading.GetNode<Label>("Status");
         var renderer = GetNode<WorldRenderer>("WorldRenderer");
         var lighting = GetNode<WorldLighting>("Background/Sky");
+        var map = GetNode<WorldMap>("MapLayer/WorldMap");
         _player = GetNode<Player>("Player");
         var playerVisual = _player.GetNode<PlayerVisual>("Visual");
         var terrain = GetNode<TerrainCollision>("TerrainCollision");
@@ -54,6 +55,7 @@ public partial class Game : Node2D
             if (IsInstanceValid(loading) && loading.IsInsideTree())
             {
                 _player.Initialize(world, terrain);
+                map.Initialize(world, _player);
                 _world = world;
                 loading.Hide();
             }

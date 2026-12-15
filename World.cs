@@ -1,8 +1,12 @@
+using System;
+
 namespace GameApplication;
 
 public sealed class World
 {
     private readonly WorldUnit[,] _units = new WorldUnit[1200, 4200];
+
+    public event Action<int, int>? CellChanged;
 
     public int Revision { get; private set; }
     public int Rows => _units.GetLength(0);
@@ -54,6 +58,7 @@ public sealed class World
             return;
 
         Revision++;
+        CellChanged?.Invoke(row, column);
     }
 
     public void RemoveLayer(int row, int column)
@@ -72,6 +77,7 @@ public sealed class World
             return;
 
         Revision++;
+        CellChanged?.Invoke(row, column);
     }
 
     private bool Contains(int row, int column)
