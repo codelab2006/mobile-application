@@ -60,7 +60,7 @@ layer = 2
 [node name="WorldMap" type="Control" parent="MapLayer"]
 visible = false
 process_mode = 3
-process_priority = 2
+process_priority = -1
 process_physics_priority = 1
 texture_filter = 1
 anchors_preset = 15
