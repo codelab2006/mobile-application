@@ -28,7 +28,8 @@ public partial class Game : Node2D
             var tree = GetTree();
             var atlases = LoadAtlasesAsync(tree);
             var appearance = LoadDefaultAppearanceAsync(tree);
-            await Task.WhenAll(atlases, appearance);
+            var clouds = LoadCloudsAsync(tree);
+            await Task.WhenAll(atlases, appearance, clouds);
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
@@ -47,7 +48,7 @@ public partial class Game : Node2D
             _camera.LimitBottom = world.Height;
             _camera.ForceUpdateScroll();
             renderer.Initialize(world, sbg, bg, fg);
-            lighting.Initialize(world, renderer, playerVisual);
+            lighting.Initialize(world, renderer, playerVisual, await clouds);
 
             // Initialize 只请求重绘，等首帧绘制完成再移除遮挡。
             if (DisplayServer.GetName() != "headless")
@@ -66,6 +67,20 @@ public partial class Game : Node2D
             if (IsInstanceValid(status))
                 status.Text = "GAME_LOAD_FAILED";
         }
+    }
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (_world == null || @event is not InputEventKey { Keycode: Key.F10, Pressed: true, Echo: false })
+            return;
+
+        // 固定时脱离玩家的变换，恢复跟随时回到玩家的局部原点。
+        _camera.TopLevel = !_camera.TopLevel;
+        _camera.Position = _camera.TopLevel
+            ? new Vector2(_world.Width / 2f, _world.Height / 2f)
+            : Vector2.Zero;
+        _camera.ForceUpdateScroll();
+        GetViewport().SetInputAsHandled();
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -103,6 +118,23 @@ public partial class Game : Node2D
         var fg = LoadTextureAsync(tree, "res://Assets/Terrain/world-fg-units.png");
         await Task.WhenAll(sbg, bg, fg);
         return (await sbg, await bg, await fg);
+    }
+
+    private static Task<CloudLayer[]> LoadCloudsAsync(SceneTree tree)
+    {
+        async Task<CloudLayer> LoadLayerAsync(string name, float scale, float minSpeed, float maxSpeed)
+        {
+            var atlas = await LoadTextureAsync(tree, $"res://Assets/Background/Clouds/clouds-{name}.png");
+            return new CloudLayer(name, atlas, scale, minSpeed, maxSpeed);
+        }
+
+        // WhenAll 的结果保持传入顺序，按从远到近的顺序绘制。
+        return Task.WhenAll(
+            LoadLayerAsync("farthest", 1.5f, 3, 9),
+            LoadLayerAsync("far", 2f, 3, 9),
+            LoadLayerAsync("middle", 2.5f, 3, 9),
+            LoadLayerAsync("near", 3f, 4, 10),
+            LoadLayerAsync("nearest", 3.5f, 5, 12));
     }
 
     private static async Task<PlayerAppearance> LoadDefaultAppearanceAsync(SceneTree tree)

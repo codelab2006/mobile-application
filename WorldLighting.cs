@@ -10,26 +10,45 @@ public partial class WorldLighting : ColorRect
     private readonly ShaderMaterial _ambient = new();
     private readonly ShaderMaterial _sky = new();
     private World? _world;
+    private Node2D _clouds = null!;
+    private CloudLayer[] _cloudLayers = [];
+    private float _horizonRatio;
     private ColorRect _sun = null!;
     private ColorRect _moon = null!;
+#if DEBUG
+    private readonly Color[] _layerColors = [Colors.Red, Colors.Yellow, Colors.Blue, Colors.Orange, Colors.Cyan];
+    private readonly Node2D _debugOverlay = new() { Name = "SkyGuides", Visible = false };
+#endif
 
     public override void _Ready()
     {
+        _clouds = GetNode<Node2D>("../Clouds");
         _sun = GetNode<ColorRect>("Sun");
         _moon = GetNode<ColorRect>("Moon");
+#if DEBUG
+        // 使用屏幕坐标在地形上方、地图下方绘制，避免继承天空的视差偏移。
+        var overlayLayer = new CanvasLayer { Name = "SkyDebug", Layer = 1 };
+        AddChild(overlayLayer);
+        overlayLayer.AddChild(_debugOverlay);
+        _debugOverlay.Draw += DrawSkyGuides;
+#endif
     }
 
-    public void Initialize(World world, CanvasItem terrain, CanvasItem playerVisual)
+    public void Initialize(World world, CanvasItem terrain, CanvasItem playerVisual, CloudLayer[] cloudLayers)
     {
-        _world = world;
         _sky.Shader = GD.Load<Shader>("res://Sky.gdshader")
             ?? throw new InvalidOperationException("Failed to load sky shader.");
         _ambient.Shader = GD.Load<Shader>("res://Ambient.gdshader")
             ?? throw new InvalidOperationException("Failed to load ambient shader.");
-        _sky.SetShaderParameter("horizon_ratio", (float)world.HorizonY / world.Height);
+        _horizonRatio = (float)world.HorizonY / world.Height;
+        _sky.SetShaderParameter("horizon_ratio", _horizonRatio);
+        _cloudLayers = cloudLayers;
+        foreach (var layer in _cloudLayers)
+            layer.Initialize(_clouds, GetViewportRect().Size);
         Material = _sky;
         terrain.Material = playerVisual.Material = _ambient;
         UpdateLighting(world, 0);
+        _world = world;
     }
 
     public override void _Process(double delta)
@@ -57,8 +76,49 @@ public partial class WorldLighting : ColorRect
             ScrollProgress(view.Position.Y, travel.Y));
         Position = -progress * (Size - viewport.Size);
         UpdateOrbit(world.HorizonY * scale);
+
+        float brightness = Mathf.Lerp(0.02f, 0.95f, light.Ambient);
+#if DEBUG
+        if (_debugOverlay.Visible)
+        {
+            brightness = 1;
+            _debugOverlay.QueueRedraw();
+        }
+#endif
+        _clouds.Modulate = new Color(brightness, brightness, brightness);
+        foreach (var layer in _cloudLayers)
+            layer.Update(viewport.Size, progress, _horizonRatio, delta);
+
         _lightMap.Update(world, view, _ambient);
     }
+
+#if DEBUG
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (_world == null || @event is not InputEventKey { Keycode: Key.F4, Pressed: true, Echo: false })
+            return;
+
+        _debugOverlay.Visible = !_debugOverlay.Visible;
+        for (int i = 0; i < _cloudLayers.Length; i++)
+            _cloudLayers[i].SetDebugColor(_debugOverlay.Visible ? _layerColors[i] : Colors.White);
+        GetViewport().SetInputAsHandled();
+    }
+
+    private void DrawSkyGuides()
+    {
+        DrawLayerGuides(new Rect2(Position, Size), Colors.White);
+        for (int i = 0; i < _cloudLayers.Length; i++)
+            DrawLayerGuides(_cloudLayers[i].DebugBounds, _layerColors[i]);
+    }
+
+    private void DrawLayerGuides(Rect2 bounds, Color color)
+    {
+        float width = 8f;
+        float y = bounds.Position.Y + bounds.Size.Y * _horizonRatio;
+        _debugOverlay.DrawLine(new Vector2(bounds.Position.X, y), new Vector2(bounds.End.X, y), color, width);
+        _debugOverlay.DrawRect(bounds.Grow(-width / 2), color, false, width);
+    }
+#endif
 
     private static float ScrollProgress(float start, float travel)
     {

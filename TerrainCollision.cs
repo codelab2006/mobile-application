@@ -8,7 +8,7 @@ public partial class TerrainCollision : StaticBody2D
     private readonly (uint Owner, bool Enabled)[,] _shapes = new (uint, bool)[7, 5];
     private Vector2I? _center;
 #if DEBUG
-    private bool _showCollisionCells = true;
+    private bool _showCollisionCells;
     private int _cellSize;
 #endif
 

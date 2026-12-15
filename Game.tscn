@@ -42,6 +42,9 @@ offset_right = 400.0
 offset_bottom = 400.0
 mouse_filter = 2
 
+[node name="Clouds" type="Node2D" parent="Background"]
+texture_filter = 1
+
 [node name="WorldRenderer" type="Node2D" parent="."]
 texture_filter = 1
 script = ExtResource("WorldRendererScript")
