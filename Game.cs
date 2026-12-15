@@ -8,6 +8,9 @@ public partial class Game : Node2D
 {
     private World? _world;
     private Player _player = null!;
+    private Camera2D _camera = null!;
+    private readonly float _zoomStep = 0.25f;
+    private readonly float _maxZoom = 4f;
 
     public override async void _Ready()
     {
@@ -18,7 +21,7 @@ public partial class Game : Node2D
         _player = GetNode<Player>("Player");
         var playerVisual = _player.GetNode<PlayerVisual>("Visual");
         var terrain = GetNode<TerrainCollision>("TerrainCollision");
-        var camera = _player.GetNode<Camera2D>("Camera2D");
+        _camera = _player.GetNode<Camera2D>("Camera2D");
         try
         {
             var tree = GetTree();
@@ -36,12 +39,12 @@ public partial class Game : Node2D
                 return;
 
             _player.Position = new Vector2(world.Width / 2f, world.HorizonY - 5 * world.CellSize);
-            camera.LimitEnabled = true;
-            camera.LimitLeft = 0;
-            camera.LimitTop = 0;
-            camera.LimitRight = world.Width;
-            camera.LimitBottom = world.Height;
-            camera.ForceUpdateScroll();
+            _camera.LimitEnabled = true;
+            _camera.LimitLeft = 0;
+            _camera.LimitTop = 0;
+            _camera.LimitRight = world.Width;
+            _camera.LimitBottom = world.Height;
+            _camera.ForceUpdateScroll();
             renderer.Initialize(world, sbg, bg, fg);
             lighting.Initialize(world, renderer, playerVisual);
 
@@ -67,6 +70,17 @@ public partial class Game : Node2D
     {
         if (_world == null || @event is not InputEventMouseButton { Pressed: true } click)
             return;
+
+        if (click.CtrlPressed && click.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+        {
+            float direction = click.ButtonIndex == MouseButton.WheelUp ? 1f : -1f;
+            float steps = click.Factor > 0 ? click.Factor : 1f;
+            float zoom = Mathf.Clamp(_camera.Zoom.X + direction * steps * _zoomStep, 1f, _maxZoom);
+            _camera.Zoom = Vector2.One * zoom;
+            _camera.ForceUpdateScroll();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
 
         if (click.ButtonIndex is not (MouseButton.Left or MouseButton.Right))
             return;
