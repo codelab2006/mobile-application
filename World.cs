@@ -80,7 +80,7 @@ public sealed class World
         CellChanged?.Invoke(row, column);
     }
 
-    private bool Contains(int row, int column)
+    public bool Contains(int row, int column)
     {
         return row >= 0 && row < Rows && column >= 0 && column < Columns;
     }

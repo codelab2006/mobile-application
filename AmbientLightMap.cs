@@ -65,6 +65,11 @@ public sealed class AmbientLightMap
         material.SetShaderParameter("map_rect", new Vector4(origin.X, origin.Y, width * world.CellSize, height * world.CellSize));
     }
 
+    private static bool IsAir(World world, int row, int column)
+    {
+        return world.Contains(row, column) && !world.HasTerrain(row, column);
+    }
+
     private void InitializeSources(World world)
     {
         int index = 0;
@@ -72,6 +77,14 @@ public sealed class AmbientLightMap
         {
             for (int x = _bounds.Position.X; x < _bounds.End.X; x++, index++)
             {
+                // 光照缓存会跨出世界边界，越界格既不发光也不传光。
+                if (!world.Contains(y, x))
+                {
+                    _intensity[index] = 0;
+                    _decay[index] = 0;
+                    continue;
+                }
+
                 if (!world.HasTerrain(y, x))
                 {
                     _intensity[index] = 1;
@@ -80,8 +93,8 @@ public sealed class AmbientLightMap
                 }
 
                 _decay[index] = world.IsSolid(y, x) ? _solidDecay : _wallDecay;
-                bool exposed = !world.HasTerrain(y - 1, x) || !world.HasTerrain(y + 1, x)
-                    || !world.HasTerrain(y, x - 1) || !world.HasTerrain(y, x + 1);
+                bool exposed = IsAir(world, y - 1, x) || IsAir(world, y + 1, x)
+                    || IsAir(world, y, x - 1) || IsAir(world, y, x + 1);
                 _intensity[index] = exposed ? _surface : 0;
                 if (exposed)
                     _pending.Enqueue(index);
@@ -101,7 +114,7 @@ public sealed class AmbientLightMap
                 for (int col = Math.Max(0, x - 1); col <= Math.Min(width - 1, x + 1); col++)
                 {
                     int neighbor = row * width + col;
-                    if (_intensity[neighbor] >= next)
+                    if (_decay[neighbor] == 0 || _intensity[neighbor] >= next)
                         continue;
                     _intensity[neighbor] = next;
                     if (next > _minimum)
