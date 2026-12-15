@@ -16,6 +16,7 @@ public partial class Player : CharacterBody2D
     private RectangleShape2D _shape = null!;
     private TerrainCollision _terrain = null!;
     private World _world = null!;
+    private bool _arrowHeld;
 
     public override void _Ready()
     {
@@ -45,8 +46,12 @@ public partial class Player : CharacterBody2D
 
     public override void _PhysicsProcess(double delta)
     {
-        float dt = (float)delta;
+        UpdatePixelStep();
         _terrain.UpdateAround(_world, Position);
+        if (_arrowHeld)
+            return;
+
+        float dt = (float)delta;
         float direction = Input.GetAxis("move_left", "move_right");
         float horizontal = UpdateHorizontalSpeed(direction, dt);
         float vertical = Velocity.Y + _gravity * dt;
@@ -86,6 +91,28 @@ public partial class Player : CharacterBody2D
 
         float ratio = Mathf.Clamp((Mathf.Abs(Velocity.X) - _startSpeed) / (_maxSpeed - _startSpeed), 0, 1);
         _visual.UpdatePose(IsOnFloor(), Velocity.X, ratio, dt);
+    }
+
+    private void UpdatePixelStep()
+    {
+        bool left = Input.IsKeyPressed(Key.Left);
+        bool right = Input.IsKeyPressed(Key.Right);
+        bool up = Input.IsKeyPressed(Key.Up);
+        bool down = Input.IsKeyPressed(Key.Down);
+        if (!left && !right && !up && !down)
+        {
+            _arrowHeld = false;
+            return;
+        }
+        if (_arrowHeld)
+            return;
+
+        _arrowHeld = true;
+        Velocity = Vector2.Zero;
+        var offset = new Vector2((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up ? 1 : 0));
+        // 调试微调允许进入地块，仅限制碰撞体不能越出世界边界。
+        var halfSize = _shape.Size / 2;
+        Position = (Position + offset).Clamp(halfSize, new Vector2(_world.Width, _world.Height) - halfSize);
     }
 
     private float UpdateHorizontalSpeed(float direction, float dt)

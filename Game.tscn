@@ -2,11 +2,44 @@
 
 [ext_resource type="Script" path="res://Game.cs" id="GameScript"]
 [ext_resource type="Script" path="res://WorldRenderer.cs" id="WorldRendererScript"]
+[ext_resource type="Script" path="res://WorldLighting.cs" id="WorldLightingScript"]
 [ext_resource type="PackedScene" path="res://Player.tscn" id="PlayerScene"]
 [ext_resource type="Script" path="res://TerrainCollision.cs" id="TerrainCollisionScript"]
+[ext_resource type="Shader" path="res://Sun.gdshader" id="SunShader"]
+[ext_resource type="Shader" path="res://Moon.gdshader" id="MoonShader"]
+
+[sub_resource type="ShaderMaterial" id="SunMaterial"]
+resource_local_to_scene = true
+shader = ExtResource("SunShader")
+
+[sub_resource type="ShaderMaterial" id="MoonMaterial"]
+resource_local_to_scene = true
+shader = ExtResource("MoonShader")
 
 [node name="Game" type="Node2D"]
 script = ExtResource("GameScript")
+
+[node name="Background" type="CanvasLayer" parent="."]
+layer = -1
+
+[node name="Sky" type="ColorRect" parent="Background"]
+mouse_filter = 2
+process_priority = 1
+script = ExtResource("WorldLightingScript")
+
+[node name="Sun" type="ColorRect" parent="Background/Sky"]
+visible = false
+material = SubResource("SunMaterial")
+offset_right = 432.0
+offset_bottom = 432.0
+mouse_filter = 2
+
+[node name="Moon" type="ColorRect" parent="Background/Sky"]
+visible = false
+material = SubResource("MoonMaterial")
+offset_right = 400.0
+offset_bottom = 400.0
+mouse_filter = 2
 
 [node name="WorldRenderer" type="Node2D" parent="."]
 texture_filter = 1

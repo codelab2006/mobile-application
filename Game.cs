@@ -14,7 +14,9 @@ public partial class Game : Node2D
         var loading = GetNode<CanvasLayer>("Loading");
         var status = loading.GetNode<Label>("Status");
         var renderer = GetNode<WorldRenderer>("WorldRenderer");
+        var lighting = GetNode<WorldLighting>("Background/Sky");
         _player = GetNode<Player>("Player");
+        var playerVisual = _player.GetNode<PlayerVisual>("Visual");
         var terrain = GetNode<TerrainCollision>("TerrainCollision");
         var camera = _player.GetNode<Camera2D>("Camera2D");
         try
@@ -41,6 +43,7 @@ public partial class Game : Node2D
             camera.LimitBottom = world.Height;
             camera.ForceUpdateScroll();
             renderer.Initialize(world, sbg, bg, fg);
+            lighting.Initialize(world, renderer, playerVisual);
 
             // Initialize 只请求重绘，等首帧绘制完成再移除遮挡。
             if (DisplayServer.GetName() != "headless")

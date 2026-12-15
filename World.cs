@@ -4,6 +4,7 @@ public sealed class World
 {
     private readonly WorldUnit[,] _units = new WorldUnit[1200, 4200];
 
+    public int Revision { get; private set; }
     public int Rows => _units.GetLength(0);
     public int Columns => _units.GetLength(1);
     public int HorizonRow => Rows / 2;
@@ -26,6 +27,12 @@ public sealed class World
         }
     }
 
+    public bool HasTerrain(int row, int column)
+    {
+        // 地块按 SBG、BG、FG 逐层添加，SBG 最后移除。
+        return Contains(row, column) && _units[row, column].SBG != UnitSBG.None;
+    }
+
     public bool IsSolid(int row, int column)
     {
         return !Contains(row, column) || _units[row, column].FG != UnitFG.None;
@@ -43,6 +50,10 @@ public sealed class World
             unit = new WorldUnit(unit.SBG, UnitBG.Dirt, unit.FG);
         else if (allowForeground && unit.FG == UnitFG.None)
             unit = new WorldUnit(unit.SBG, unit.BG, UnitFG.Dirt);
+        else
+            return;
+
+        Revision++;
     }
 
     public void RemoveLayer(int row, int column)
@@ -57,6 +68,10 @@ public sealed class World
             unit = new WorldUnit(unit.SBG, UnitBG.None, unit.FG);
         else if (unit.SBG != UnitSBG.None)
             unit = default;
+        else
+            return;
+
+        Revision++;
     }
 
     private bool Contains(int row, int column)
