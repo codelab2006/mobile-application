@@ -6,6 +6,7 @@ namespace GameApplication;
 public sealed class ItemUseAction
 {
     private readonly Action<ItemUseContext>? _completed;
+    private readonly Func<ItemUseContext, bool>? _tryBegin;
     private readonly float[] _angles;
 
     public ItemPose Pose { get; }
@@ -16,7 +17,8 @@ public sealed class ItemUseAction
     public int FrameCount => _angles.Length;
 
     public ItemUseAction(ItemPose pose, bool repeatWhileHeld, float frameRate, float[] angles,
-        Action<ItemUseContext>? completed = null, Vector2? pivot = null, Vector2? handPosition = null)
+        Action<ItemUseContext>? completed = null, Vector2? pivot = null, Vector2? handPosition = null,
+        Func<ItemUseContext, bool>? tryBegin = null)
     {
         if (!float.IsFinite(frameRate) || frameRate <= 0)
             throw new ArgumentOutOfRangeException(nameof(frameRate));
@@ -28,6 +30,7 @@ public sealed class ItemUseAction
         FrameRate = frameRate;
         _angles = angles;
         _completed = completed;
+        _tryBegin = tryBegin;
     }
 
     public static ItemUseAction Swing(ItemPose pose) =>
@@ -35,6 +38,12 @@ public sealed class ItemUseAction
 
     public static ItemUseAction Drink(ItemPose pose, Action<ItemUseContext> completed) =>
         new(pose, false, 18, [-75, -85, -95], completed);
+
+    public static ItemUseAction Place(IPlaceable item, ItemPose pose, bool repeatWhileHeld = false) =>
+        new(pose, repeatWhileHeld, 18, [-135, -90, -45],
+            tryBegin: context => context.User.TryPlace(item, context.Cell));
+
+    public bool TryBegin(ItemUseContext context) => _tryBegin?.Invoke(context) ?? true;
 
     public float GetRotation(int frame) => _angles[frame];
 

@@ -20,6 +20,7 @@ public sealed class ItemFactory(ItemResources resources)
         new(resources[SwingToolDefinition.Hammer.Atlas], _extendedHand, _flexedHand);
     public Torch CreateYellowTorch() => Torch.CreateYellow(resources[ItemAtlas.Torches], resources.Hands.Raised);
     public Torch CreateBlueTorch() => Torch.CreateBlue(resources[ItemAtlas.Torches], resources.Hands.Raised);
+    public Torch CreateRedTorch() => Torch.CreateRed(resources[ItemAtlas.Torches], resources.Hands.Raised);
     public HealthPotion CreatePotion(PotionSize size) =>
         new(resources[ItemAtlas.HealthPotions], _extendedHand, _flexedHand, size);
 }

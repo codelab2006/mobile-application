@@ -5,7 +5,7 @@ using Godot;
 
 namespace GameApplication;
 
-public enum ItemAtlas { Blades, Pickaxes, Axes, Hammers, Torches, HealthPotions }
+public enum ItemAtlas { Blades, Pickaxes, Axes, Hammers, Torches, HealthPotions, VerticalTorches, WallTorches }
 
 public sealed class ItemResources
 {
@@ -16,6 +16,8 @@ public sealed class ItemResources
         [ItemAtlas.Axes] = "axes",
         [ItemAtlas.Hammers] = "hammers",
         [ItemAtlas.Torches] = "torches",
+        [ItemAtlas.VerticalTorches] = "torches-placed-vertical",
+        [ItemAtlas.WallTorches] = "torches-placed-horizontal",
         [ItemAtlas.HealthPotions] = "health-potions"
     };
 

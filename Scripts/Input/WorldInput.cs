@@ -9,7 +9,8 @@ public partial class WorldInput : Node2D
     private Player _player = null!;
     private Inventory _inventory = null!;
     private Item? _heldItem;
-    private readonly List<(Item Item, Vector2 Target)> _pendingUses = [];
+    private ItemActionSlot _heldSlot;
+    private readonly List<(Item Item, Vector2 Target, ItemActionSlot Slot)> _pendingUses = [];
     private bool _editMode;
     private readonly List<(Vector2I Cell, MouseButton Button)> _pendingEdits = [];
 
@@ -34,10 +35,17 @@ public partial class WorldInput : Node2D
             ResetWorldInput();
     }
 
+    private static ItemActionSlot? GetSlot(MouseButton button) => button switch
+    {
+        MouseButton.Left => ItemActionSlot.Primary,
+        MouseButton.Right => ItemActionSlot.Secondary,
+        _ => null
+    };
+
     public override void _Input(InputEvent @event)
     {
         // 即使在 UI 上松开也要停止连用，保留两次物理更新之间的短点击。
-        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false })
+        if (@event is InputEventMouseButton { Pressed: false } release && GetSlot(release.ButtonIndex) == _heldSlot)
             _heldItem = null;
     }
 
@@ -57,7 +65,7 @@ public partial class WorldInput : Node2D
         {
             if (button == MouseButton.Left)
                 _world.AdvanceEdit(cell.Y, cell.X, allowForeground: !_player.OverlapsCell(cell));
-            else
+            else if (!_world.Placement.TryRemove(cell))
                 _world.RemoveLayer(cell.Y, cell.X);
         }
         _pendingEdits.Clear();
@@ -68,22 +76,19 @@ public partial class WorldInput : Node2D
 
         // 背包结算后才知道哪些点击有效。首次点击锁定目标，后续点击只更新朝向。
         var bounds = new Rect2(0, 0, _world.Width, _world.Height);
-        Vector2? target = null;
-        Vector2 facing = default;
+        bool accepted = false;
         foreach (var use in _pendingUses)
         {
             if (use.Item != equipped || !bounds.HasPoint(use.Target))
                 continue;
 
-            target ??= use.Target;
-            facing = use.Target;
+            accepted |= _player.TryUseItem(use.Target, use.Slot);
         }
         _pendingUses.Clear();
-        var heldTarget = GetHeldTarget(bounds);
-        if (target is Vector2 point)
-            _player.UseItem(point, facing, held: heldTarget.HasValue);
-        else if (heldTarget is Vector2 current)
-            _player.UseItem(current, held: true);
+
+        // 被拒绝的次操作不能挤掉当前动作在结束帧的连用请求。
+        if (GetHeldTarget(bounds) is Vector2 current)
+            _player.HoldItem(current, _heldSlot, accepted);
     }
 
     private Vector2? GetHeldTarget(Rect2 bounds)
@@ -114,7 +119,7 @@ public partial class WorldInput : Node2D
         if (_world == null || @event is not InputEventMouseButton { Pressed: true } click)
             return;
 
-        if (click.ButtonIndex is not (MouseButton.Left or MouseButton.Right))
+        if (GetSlot(click.ButtonIndex) is not { } slot)
             return;
 
         GetViewport().SetInputAsHandled();
@@ -125,12 +130,15 @@ public partial class WorldInput : Node2D
         var point = MakeCanvasPositionLocal(click.Position);
         if (!_editMode)
         {
-            if (click.ButtonIndex == MouseButton.Left)
+            var action = item?.GetAction(slot);
+            if (item == null || action == null)
+                return;
+            if (action.RepeatWhileHeld)
             {
-                _heldItem = item?.UseAction?.RepeatWhileHeld == true ? item : null;
-                if (item != null)
-                    _pendingUses.Add((item, point));
+                _heldItem = item;
+                _heldSlot = slot;
             }
+            _pendingUses.Add((item, point, slot));
             return;
         }
 

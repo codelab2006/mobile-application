@@ -8,6 +8,7 @@ public sealed class World
 
     public event Action<int, int>? CellChanged;
 
+    public WorldPlacement Placement { get; }
     public int Revision { get; private set; }
     public int Rows => _units.GetLength(0);
     public int Columns => _units.GetLength(1);
@@ -26,6 +27,7 @@ public sealed class World
         _units = WorldGenerator.Generate(settings);
         HorizonRow = settings.HorizonRow;
         CellSize = settings.CellSize;
+        Placement = new WorldPlacement(this);
     }
 
     public bool HasTerrain(int row, int column)
@@ -84,7 +86,7 @@ public sealed class World
             TerrainMaterials.Get(layer.BG).IsDefined)
             SetCell(row, column, new WorldUnit(unit.SBG, layer.BG, UnitFG.None));
         else if (allowForeground && unit.BG != UnitBG.None && unit.FG == UnitFG.None &&
-            TerrainMaterials.Get(layer.FG).IsDefined)
+            TerrainMaterials.Get(layer.FG).IsDefined && Placement.GetAt(new(column, row)) == null)
             SetCell(row, column, new WorldUnit(unit.SBG, unit.BG, layer.FG));
         else
             return false;

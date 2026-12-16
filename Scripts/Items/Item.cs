@@ -3,9 +3,19 @@ using Godot;
 
 namespace GameApplication;
 
+public enum ItemActionSlot { Primary, Secondary }
+
 public abstract class Item
 {
     public virtual ItemUseAction? UseAction => null;
+    public virtual ItemUseAction? SecondaryAction => null;
+    public ItemUseAction? GetAction(ItemActionSlot slot) => slot switch
+    {
+        ItemActionSlot.Primary => UseAction,
+        ItemActionSlot.Secondary => SecondaryAction,
+        _ => throw new ArgumentOutOfRangeException(nameof(slot))
+    };
+
     public SpriteFrames Frames { get; }
     public Texture2D Icon { get; }
     public float Scale { get; }

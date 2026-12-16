@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Placement/PlacedTorch.cs" id="PlacedTorchScript"]
+[ext_resource type="PackedScene" path="res://Scenes/TorchLight.tscn" id="TorchLightScene"]
+
+[node name="PlacedTorch" type="Node2D"]
+script = ExtResource("PlacedTorchScript")
+
+[node name="Flame" type="AnimatedSprite2D" parent="."]
+centered = false
+
+[node name="TorchLight" parent="." instance=ExtResource("TorchLightScene")]

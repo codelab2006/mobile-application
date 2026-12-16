@@ -19,9 +19,8 @@ public partial class CoreRules : Node
             if (DisplayServer.GetName() != "headless")
             {
                 await TestTerrainRendering();
+                await TestLights();
                 GD.Print("Terrain rendering passed");
-                GetTree().Quit();
-                return;
             }
             if (Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--expect-scene-failure"))
             {
@@ -52,6 +51,34 @@ public partial class CoreRules : Node
             while (loading.Visible && status.Text != "GAME_LOAD_FAILED" && Time.GetTicksMsec() < deadline)
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
+            if (DisplayServer.GetName() != "headless")
+            {
+                Check(!loading.Visible, "Game ready to render");
+                await Tick(60);
+                Press(Key.Key5);
+                Mouse(MouseButton.Right, new Vector2(856, 515));
+                await Tick(2);
+                Press(Key.Key1);
+                await Tick(2);
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                var map = game.GetNode<WorldLighting>("Background").PlacedLights;
+                using var lights = map.GetTexture().GetImage();
+                var glow = lights.GetPixel(856, 487);
+                Check(glow.R < 0.2f && glow.B > 0.99f, "Placed light aligned with camera");
+                using var screen = _viewport.GetTexture().GetImage();
+                var flame = screen.GetPixel(856, 487);
+                Check(flame.R > 0.8f && flame.B < 0.7f, "Vertical flame drawn over terrain");
+                game.GetNode<WorldLighting>("Background").SetProcess(false);
+                var material = (ShaderMaterial)game.GetNode<WorldRenderer>("WorldRenderer").Material;
+                material.SetShaderParameter("daylight", 0f);
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                using var night = _viewport.GetTexture().GetImage();
+                Check(night.GetPixel(860, 515).R > 0.08f && night.GetPixel(1100, 515).R < 0.01f,
+                    "Placed torch illuminates nearby terrain after switching equipment");
+                GD.Print("Placed lighting passed");
+                GetTree().Quit();
+                return;
+            }
             if (expectFailure)
             {
                 Check(loading.Visible && status.IsVisibleInTree() && status.Text == "GAME_LOAD_FAILED" &&
@@ -79,6 +106,7 @@ public partial class CoreRules : Node
                 TestPlayback(game.GetNode<Player>("Player"));
                 await TestGame(game, inventory);
                 await TestInput(game, inventory);
+                await TestPlacementInput(game, inventory);
                 await TestPause(game);
                 using (game.Pause.Request())
                 {
@@ -121,6 +149,8 @@ public partial class CoreRules : Node
         ExpectMissingFrame(() => factory.CreateSwingTool(new SwingToolDefinition(ItemAtlas.Axes, row: int.MaxValue)));
         using var shortAtlas = new GradientTexture2D { Width = 128, Height = 32 };
         ExpectMissingFrame(() => Torch.CreateBlue(shortAtlas, hands.Raised));
+        using var twoRows = new GradientTexture2D { Width = 128, Height = 64 };
+        ExpectMissingFrame(() => Torch.CreateRed(twoRows, hands.Raised));
         ExpectMissingFrame(() => new HealthPotion(shortAtlas, hands.Extended, hands.Flexed, PotionSize.Large));
         foreach (var size in Enum.GetValues<PotionSize>())
             Check(factory.CreatePotion(size).Size == size, $"Valid potion {size}");
@@ -283,7 +313,7 @@ public partial class CoreRules : Node
         await Tick(2);
         Check(_viewport.GuiGetHoveredControl() == null && equipment.RotationDegrees < -170, "Leave UI to resume");
         Click(false);
-        Press(Key.Key6);
+        Press(Key.Key8);
         await Tick(1);
         Check(inventory.Equipped is HealthPotion { Size: PotionSize.Large, UseAction.RepeatWhileHeld: false }
             && equipment.RotationDegrees == 0, "Switch cancels swing");

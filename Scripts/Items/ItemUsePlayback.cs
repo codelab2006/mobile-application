@@ -13,7 +13,7 @@ public sealed class ItemUsePlayback
 
     public bool TryStart(ItemUseAction? action, ItemUseContext context)
     {
-        if (action == null || Current != null)
+        if (action == null || Current != null || !action.TryBegin(context))
             return false;
 
         Current = action;

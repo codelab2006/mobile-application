@@ -8,13 +8,14 @@ public partial class Player : CharacterBody2D
     private readonly PlayerMovement _movement = new();
     private PlayerVisual _visual = null!;
     private TorchLight _torchLight = null!;
+    private Vector2 _lightOffset;
     private PlayerDust _dust = null!;
     private CollisionShape2D? _collider;
     private PlayerCollision _collision = null!;
     private World _world = null!;
     private bool _arrowHeld;
     private readonly ItemUsePlayback _playback = new();
-    private ItemUseAction? _action;
+    private Item? _equipped;
 
     public override void _Ready()
     {
@@ -32,6 +33,7 @@ public partial class Player : CharacterBody2D
         if (_visual == null || _torchLight == null || _dust == null)
             throw new InvalidOperationException("Missing Player Visual, TorchLight or Dust");
         _torchLight.ValidateTexture();
+        _lightOffset = _torchLight.Position;
         _visual.ValidateParts();
         _world = world;
         _collision = new PlayerCollision(this, shape, terrain, world, _movement.MaxSpeed);
@@ -46,28 +48,65 @@ public partial class Player : CharacterBody2D
     public void Equip(Item? item)
     {
         _playback.Cancel();
-        _action = item?.UseAction;
+        _equipped = item;
         _visual.Equip(item, _playback);
         _torchLight.SetLightSource(item as ILightSource);
     }
 
-    public void UseItem(Vector2 target, Vector2? facing = null, bool held = false)
+    public bool TryPlace(IPlaceable item, Vector2I cell)
     {
-        if (_action == null)
+        var player = (Vector2I)(Position / _world.CellSize).Floor();
+        return _world.Placement.TryPlace(item, cell, player, _visual.FlipH);
+    }
+
+    private void FaceTarget(Vector2 target)
+    {
+        if (Velocity.X == 0 && target.X != Position.X)
+            _visual.FlipH = target.X < Position.X;
+    }
+
+    public bool TryUseItem(Vector2 target, ItemActionSlot slot)
+    {
+        var action = _equipped?.GetAction(slot);
+        if (action == null || (_playback.Current != null && _playback.Current != action))
+            return false;
+
+        bool previous = _visual.FlipH;
+        FaceTarget(target);
+        if (_playback.Current != null)
+            return true;
+
+        if (!_playback.TryStart(action, UseContext(target)))
+        {
+            _visual.FlipH = previous;
+            return false;
+        }
+        _visual.RefreshPose();
+        return true;
+    }
+
+    public void HoldItem(Vector2 target, ItemActionSlot slot, bool clicked)
+    {
+        var action = _equipped?.GetAction(slot);
+        if (action == null || !action.RepeatWhileHeld)
             return;
 
-        float facingX = (facing ?? target).X;
-        if (Velocity.X == 0 && facingX != Position.X)
-            _visual.FlipH = facingX < Position.X;
-        var cell = (Vector2I)(target / _world.CellSize).Floor();
-        if (_playback.RequestUse(_action, new ItemUseContext(this, target, cell), held))
-            _visual.RefreshPose();
+        if (!clicked && !TryUseItem(target, slot))
+            return;
+        if (_playback.Current == action)
+            _playback.RequestUse(action, UseContext(target), held: true);
     }
+
+    private ItemUseContext UseContext(Vector2 target) =>
+        new(this, target, (Vector2I)(target / _world.CellSize).Floor());
 
     public override void _Process(double delta)
     {
-        if (_world != null)
-            _torchLight.UpdateLight(_world, _visual.FlipH);
+        if (_world == null || !_torchLight.Enabled)
+            return;
+
+        _torchLight.Position = new Vector2(_visual.FlipH ? -_lightOffset.X : _lightOffset.X, _lightOffset.Y);
+        _torchLight.UpdateLight(_world);
     }
 
     public bool OverlapsCell(Vector2I cell) => _collision.OverlapsCell(cell);

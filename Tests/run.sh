@@ -31,7 +31,7 @@ texture_path() {
     sed -n 's/^path="res:\/\/\(.*\)"$/\1/p' "Assets/$1.import"
 }
 
-for texture in Inventory/slot.png Inventory/inventory.png Terrain/world-fg-units.png Items/torches.png; do
+for texture in Inventory/slot.png Inventory/inventory.png Terrain/world-fg-units.png Items/torches.png Items/torches-placed-horizontal.png Items/torches-placed-vertical.png; do
     path=$(texture_path "$texture")
     mv "$project/$path" "$work/missing.ctex"
     run_scene "$project" -- --expect-load-failure
@@ -45,7 +45,7 @@ for texture in Inventory/slot.png Inventory/inventory.png Terrain/world-fg-units
 done
 
 # 使用可正常加载的 32 × 32 纹理，验证图集缺帧时同样保持加载遮挡。
-for texture in Items/torches.png Items/health-potions.png; do
+for texture in Items/torches.png Items/health-potions.png Items/torches-placed-horizontal.png Items/torches-placed-vertical.png; do
     path=$(texture_path "$texture")
     cp "$project/$(texture_path Inventory/inventory.png)" "$project/$path"
     run_scene "$project" -- --expect-load-failure
@@ -58,7 +58,7 @@ for texture in Items/torches.png Items/health-potions.png; do
     echo "Incomplete $texture handled"
 done
 
-for dependency in Shaders/Moon.gdshader Scenes/Player.tscn; do
+for dependency in Shaders/TorchMask.gdshaderinc Shaders/Moon.gdshader Shaders/PlacedLight.gdshader Scenes/Player.tscn Scenes/PlacedTorch.tscn; do
     mv "$project/$dependency" "$work/missing-dependency"
     run_scene "$project" -- --expect-load-failure
     if ! grep -q "Failed to initialize the game.*$dependency" "$work/test.log" ||
@@ -84,7 +84,8 @@ check_scene_dependency() {
 }
 
 check_scene_dependency Scenes/Player.tscn 's/name="Collider"/name="MissingCollider"/' Collider
-check_scene_dependency Scenes/Player.tscn '/^texture = SubResource("TorchGlow")/d' TorchLight
+check_scene_dependency Scenes/PlacedTorch.tscn 's/name="Flame"/name="MissingFlame"/' 'PlacedTorch/Flame'
+check_scene_dependency Scenes/TorchLight.tscn '/^texture = SubResource("TorchGlow")/d' TorchLight
 check_scene_dependency Scenes/Player.tscn '/^shape = /d' Collider
 check_scene_dependency Scenes/Player.tscn 's/RectangleShape2D/CircleShape2D/; /^size = Vector2(23, 53)/d' Collider
 check_scene_dependency Scenes/Player.tscn 's/name="Hand"/name="MissingHand"/' Hand

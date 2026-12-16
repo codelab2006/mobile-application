@@ -118,14 +118,14 @@ public partial class CoreRules
         Mouse(MouseButton.Left, new Vector2(120, 40));
         await Tick(1);
         Mouse(MouseButton.Left, right);
-        Press(Key.Key6);
+        Press(Key.Key8);
         await Tick(1);
         Check(inventory.Equipped is HealthPotion && !inventory.IsDragging && equipment.RotationDegrees == 0,
             "Changed equipment rejects earlier click");
 
         Press(Key.Key1);
         Mouse(MouseButton.WheelDown, right, 4);
-        Mouse(MouseButton.Left, new Vector2(240, 40));
+        Mouse(MouseButton.Left, new Vector2(320, 40));
         Mouse(MouseButton.Left, right);
         await Tick(4);
         Check(inventory.Equipped is HealthPotion && !visual.FlipH && Mathf.IsEqualApprox(equipment.RotationDegrees, -85),

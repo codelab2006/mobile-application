@@ -10,6 +10,7 @@
 [ext_resource type="PackedScene" path="res://Scenes/Player.tscn" id="PlayerScene"]
 [ext_resource type="Script" path="res://Scripts/Terrain/TerrainCollision.cs" id="TerrainCollisionScript"]
 [ext_resource type="Script" path="res://Scripts/Sky/SkyBackground.cs" id="SkyScript"]
+[ext_resource type="Script" path="res://Scripts/Placement/PlacementLayer.cs" id="PlacementScript"]
 
 [node name="Game" type="Node2D"]
 script = ExtResource("GameScript")
@@ -42,6 +43,10 @@ texture_filter = 1
 light_mask = 2
 texture_filter = 1
 script = ExtResource("WorldRendererScript")
+
+[node name="Placements" type="Node2D" parent="."]
+texture_filter = 1
+script = ExtResource("PlacementScript")
 
 [node name="TerrainCollision" type="StaticBody2D" parent="."]
 script = ExtResource("TerrainCollisionScript")
