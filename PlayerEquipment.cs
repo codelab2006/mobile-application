@@ -4,7 +4,7 @@ namespace GameApplication;
 
 public partial class PlayerEquipment : Node2D
 {
-    private readonly ItemUsePlayback _playback = new();
+    private ItemUsePlayback _playback = null!;
     private AnimatedSprite2D _itemSprite = null!;
     private Sprite2D _hand = null!;
     private Item? _item;
@@ -18,9 +18,9 @@ public partial class PlayerEquipment : Node2D
         _itemSprite.FrameChanged += () => composite.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
-    public void Equip(Item? item)
+    public void Equip(Item? item, ItemUsePlayback playback)
     {
-        _playback.Cancel();
+        _playback = playback;
         _item = item;
         _itemSprite.Stop();
         _itemSprite.SpriteFrames = item?.Frames;
@@ -31,12 +31,6 @@ public partial class PlayerEquipment : Node2D
         if (item.Frames.GetFrameCount("default") > 1)
             _itemSprite.Play();
     }
-
-    public bool CanUseItem => _item?.UseAction != null;
-
-    public bool StartItemUse() => _playback.TryStart(_item?.UseAction);
-
-    public bool Advance(float delta) => _playback.Advance(delta);
 
     // 以角色合成纹理中心为原点，手和道具共享同一旋转中心。
     public bool ApplyPose(bool jumping, bool running, int handOffset, Texture2D hand)

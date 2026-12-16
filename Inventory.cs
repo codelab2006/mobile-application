@@ -21,11 +21,11 @@ public partial class Inventory : Control
     private Sprite2D _draggedItem = null!;
     private bool _expanded;
     private int _rightmostKey = -1;
-    private int _wheelSteps;
+    private double _wheelSteps;
 
     public bool IsDragging => _slots.Dragged != null;
     private int TargetColumn => Mathf.PosMod((_rightmostKey >= 0 ? _rightmostKey : _slots.Selected)
-        + _wheelSteps, _numberKeys.Length);
+        + (int)(Math.Truncate(_wheelSteps) % _numberKeys.Length), _numberKeys.Length);
     public Item? Equipped => _slots.Equipped;
 
     public (Item? Equipped, bool IsDragging) PreviewInput() => _slots.Preview(TargetColumn);
@@ -55,7 +55,6 @@ public partial class Inventory : Control
             for (int column = 0; column < rows[row].Length; column++)
                 _slots.SetItem(row, column, rows[row][column]);
         }
-        Show();
     }
 
     public override void _ExitTree()
@@ -70,7 +69,7 @@ public partial class Inventory : Control
             ResetSelectionInput();
             _slots?.ClearClicks();
         }
-        if (what == NotificationUnpaused && IsNodeReady())
+        if (what == NotificationUnpaused && IsNodeReady() && IsVisibleInTree())
             RefreshView();
     }
 
@@ -107,7 +106,11 @@ public partial class Inventory : Control
         if (@event is InputEventMouseButton { Pressed: true, CtrlPressed: false } wheel &&
             wheel.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {
-            _wheelSteps += wheel.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
+            _wheelSteps -= WheelInput.Steps(wheel);
+            // 例如 0.9f + 0.1f 在双精度累计后可能略小于一格。
+            double nearest = Math.Round(_wheelSteps);
+            if (Math.Abs(_wheelSteps - nearest) < 1e-6)
+                _wheelSteps = nearest;
             GetViewport().SetInputAsHandled();
         }
     }
@@ -140,12 +143,13 @@ public partial class Inventory : Control
 
     public void ApplyPendingInput()
     {
-        if (_rightmostKey < 0 && _wheelSteps == 0 && !_slots.HasClicks)
+        if (_rightmostKey < 0 && Math.Abs(_wheelSteps) < 1 && !_slots.HasClicks)
             return;
 
         // 先选数字键对应格，再累计滚轮位移，最后按点击顺序处理槽位。
         int column = TargetColumn;
-        ResetSelectionInput();
+        _rightmostKey = -1;
+        _wheelSteps %= 1;
         _slots.ApplyInput(column);
         _draggedItem.Texture = _slots.Dragged?.Icon;
         QueueRedraw();

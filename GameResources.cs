@@ -6,7 +6,7 @@ namespace GameApplication;
 
 public sealed class GameResources
 {
-    public (Texture2D Sbg, Texture2D Bg, Texture2D Fg) Atlases { get; }
+    public TerrainAtlases Atlases { get; }
     public PlayerAppearance Appearance { get; }
     public CloudLayer[] Clouds { get; }
     public ItemResources Items { get; }
@@ -14,7 +14,7 @@ public sealed class GameResources
     public Texture2D Slot { get; }
     public Texture2D InventoryIcon { get; }
 
-    private GameResources((Texture2D Sbg, Texture2D Bg, Texture2D Fg) atlases, PlayerAppearance appearance,
+    private GameResources(TerrainAtlases atlases, PlayerAppearance appearance,
         CloudLayer[] clouds, ItemResources items, Texture2D dust, Texture2D slot, Texture2D inventoryIcon)
     {
         Atlases = atlases;
@@ -40,13 +40,13 @@ public sealed class GameResources
             await dust, await slot, await icon);
     }
 
-    private static async Task<(Texture2D Sbg, Texture2D Bg, Texture2D Fg)> LoadAtlasesAsync(SceneTree tree)
+    public static async Task<TerrainAtlases> LoadAtlasesAsync(SceneTree tree)
     {
         var sbg = LoadTextureAsync(tree, "res://Assets/Terrain/world-sbg-units.png");
         var bg = LoadTextureAsync(tree, "res://Assets/Terrain/world-bg-units.png");
         var fg = LoadTextureAsync(tree, "res://Assets/Terrain/world-fg-units.png");
         await Task.WhenAll(sbg, bg, fg);
-        return (await sbg, await bg, await fg);
+        return new TerrainAtlases(await sbg, await bg, await fg);
     }
 
     private static Task<CloudLayer[]> LoadCloudsAsync(SceneTree tree)

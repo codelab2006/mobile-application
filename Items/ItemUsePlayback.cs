@@ -5,22 +5,28 @@ public sealed class ItemUsePlayback
 {
     private double _phase;
     private int _frame;
+    private ItemUseContext _context;
 
     public ItemUseAction? Current { get; private set; }
     public float RotationDegrees => Current?.GetRotation(_frame) ?? 0;
 
-    public bool TryStart(ItemUseAction? action)
+    public bool TryStart(ItemUseAction? action, ItemUseContext context)
     {
         if (action == null || Current != null)
             return false;
 
         Current = action;
+        _context = context;
         _phase = 0;
         _frame = 0;
         return true;
     }
 
-    public void Cancel() => Current = null;
+    public void Cancel()
+    {
+        Current = null;
+        _context = default;
+    }
 
     public bool Advance(float delta)
     {
@@ -30,8 +36,9 @@ public sealed class ItemUsePlayback
         _phase += delta * action.FrameRate;
         if (_phase >= action.FrameCount)
         {
-            Current = null;
-            action.Complete();
+            var context = _context;
+            Cancel();
+            action.Complete(context);
             return true;
         }
 

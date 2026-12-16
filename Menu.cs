@@ -4,8 +4,11 @@ namespace GameApplication;
 
 public partial class Menu : Control
 {
+    private Label _failure = null!;
+
     public override void _Ready()
     {
+        _failure = GetNode<Label>("Actions/Failure");
         GetNode<Button>("Actions/Start").Pressed += StartGame;
         GetNode<Button>("Actions/Exit").Pressed += ExitGame;
     }
@@ -14,7 +17,10 @@ public partial class Menu : Control
     {
         var error = GetTree().ChangeSceneToFile("res://Game.tscn");
         if (error != Error.Ok)
+        {
+            _failure.Show();
             GD.PushError($"Failed to start the game ({error})");
+        }
     }
 
     private void ExitGame()

@@ -2,11 +2,10 @@ using Godot;
 
 namespace GameApplication;
 
-public sealed class Torch : Item, ILightSource, ISwingable
+public sealed class Torch : Item, ILightSource
 {
     public Color LightColor { get; }
     public override ItemUseAction UseAction { get; } = ItemUseAction.Swing(new ItemPose(8, 18, 100));
-    public ItemPose Swing => UseAction.Pose;
 
     private Torch(Texture2D atlas, Texture2D raisedHand, int row, Color lightColor)
         : base(CreateFrames(atlas, row, 4),

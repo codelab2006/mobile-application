@@ -24,20 +24,23 @@ public abstract class Item
     }
 
     // 图集按行区分外观，按列播放动画。背包默认使用第一帧。
-    protected static SpriteFrames CreateFrames(Texture2D atlas, int row = 0, int count = 1)
+    protected static SpriteFrames CreateFrames(Texture2D atlas, int row = 0, int count = 1,
+        Vector2I? frameSize = null)
     {
         var frames = new SpriteFrames();
         for (int column = 0; column < count; column++)
-            frames.AddFrame("default", CreateFrame(atlas, row, column));
+            frames.AddFrame("default", CreateFrame(atlas, row, column, frameSize));
         return frames;
     }
 
-    protected static AtlasTexture CreateFrame(Texture2D atlas, int row, int column = 0)
+    protected static AtlasTexture CreateFrame(Texture2D atlas, int row, int column = 0,
+        Vector2I? frameSize = null)
     {
+        var size = frameSize ?? new Vector2I(32, 32);
         return new AtlasTexture
         {
             Atlas = atlas,
-            Region = new Rect2(column * 32, row * 32, 32, 32)
+            Region = new Rect2(new Vector2I(column, row) * size, size)
         };
     }
 }

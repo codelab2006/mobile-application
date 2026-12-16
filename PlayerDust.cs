@@ -20,6 +20,10 @@ public partial class PlayerDust : Node2D
         public float Age;
     }
 
+#if TOOLS
+    public int CountActivePuffs() => Array.FindAll(_puffs, puff => puff.Age < puff.Lifetime).Length;
+#endif
+
     public void Initialize(Texture2D texture)
     {
         _texture = texture;

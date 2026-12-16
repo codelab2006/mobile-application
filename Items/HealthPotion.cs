@@ -9,7 +9,7 @@ public enum PotionSize
     Large
 }
 
-public sealed class HealthPotion : Item, IConsumable
+public sealed class HealthPotion : Item
 {
     public override ItemUseAction UseAction { get; }
     public PotionSize Size { get; }
@@ -26,7 +26,7 @@ public sealed class HealthPotion : Item, IConsumable
         UseAction = ItemUseAction.Drink(ConsumePose, Consume);
     }
 
-    public void Consume()
+    private void Consume(ItemUseContext context)
     {
         GD.Print("HealthPotionConsumeAction Finished");
     }

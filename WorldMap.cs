@@ -4,16 +4,11 @@ namespace GameApplication;
 
 public partial class WorldMap : Control
 {
-    private readonly float _margin = 64f;
-    private readonly float _maximumZoom = 12f;
     private readonly Color _background = Color.FromHtml("11161d");
     private World? _world;
     private Player _player = null!;
     private MapTerrain _terrain = null!;
-    private Vector2 _mapSize;
-    private Vector2 _center;
-    private float _minimumZoom;
-    private float _zoom;
+    private MapView _view = null!;
     private Vector2? _dragPosition;
     private Vector2 _dragDelta;
     private bool _zoomed;
@@ -29,11 +24,9 @@ public partial class WorldMap : Control
     {
         _world = world;
         _player = player;
-        _mapSize = new Vector2(world.Columns, world.Rows);
+        _view = new MapView(new Vector2(world.Columns, world.Rows), Size);
         _terrain = new MapTerrain(world);
         world.CellChanged += _terrain.RefreshCell;
-        _center = _mapSize / 2;
-        ResizeView();
         Reveal(world);
     }
 
@@ -91,8 +84,8 @@ public partial class WorldMap : Control
                 _dragPosition = button.Pressed && inside ? button.Position : null;
             else if (inside && button.Pressed && button.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
             {
-                float steps = button.Factor > 0 ? button.Factor : 1f;
-                ZoomAt(button.Position, button.ButtonIndex == MouseButton.WheelUp ? steps : -steps);
+                _view.ZoomAt(button.Position, WheelInput.Steps(button));
+                QueueRedraw();
                 _zoomed = true;
             }
         }
@@ -124,7 +117,10 @@ public partial class WorldMap : Control
 
         // 同一帧滚轮优先，丢弃拖动距离但保留最新鼠标位置。
         if (!_zoomed && _dragDelta != Vector2.Zero)
-            LookAtCell(_center - _dragDelta / _zoom);
+        {
+            _view.Pan(_dragDelta);
+            QueueRedraw();
+        }
         _dragDelta = Vector2.Zero;
         _zoomed = false;
     }
@@ -141,43 +137,25 @@ public partial class WorldMap : Control
         if (_world == null || Size.X <= 0 || Size.Y <= 0)
             return;
 
-        bool fit = _zoom == _minimumZoom;
-        var available = (Size - Vector2.One * (2 * _margin)).Max(Vector2.One);
-        _minimumZoom = Mathf.Min(available.X / _mapSize.X, available.Y / _mapSize.Y);
-        _zoom = fit ? _minimumZoom : Mathf.Max(_minimumZoom, _zoom);
-        LookAtCell(_center);
-    }
-
-    private void ZoomAt(Vector2 pointer, float steps)
-    {
-        float zoom = Mathf.Clamp(_zoom * Mathf.Pow(1.25f, steps), _minimumZoom, _maximumZoom);
-        var offset = pointer - Size / 2;
-        var anchor = _center + offset / _zoom;
-        _zoom = zoom;
-        LookAtCell(anchor - offset / _zoom);
-    }
-
-    private void LookAtCell(Vector2 target)
-    {
-        var halfView = Size / (2 * _zoom);
-        var limit = halfView.Min(_mapSize / 2);
-        _center = target.Clamp(limit, _mapSize - limit);
+        _view.Resize(Size);
         QueueRedraw();
     }
+
+    public Vector2 CellAt(Vector2 pointer) => _view.CellAt(pointer);
 
     public override void _Draw()
     {
         if (_world == null)
             return;
 
-        var origin = Size / 2 - _center * _zoom;
+        var origin = _view.Origin;
         DrawRect(new Rect2(Vector2.Zero, Size), _background);
-        DrawSetTransform(origin, 0, Vector2.One * _zoom);
-        DrawRect(new Rect2(Vector2.Zero, _mapSize), Colors.Black);
-        _terrain.Draw(this, new Rect2(-origin / _zoom, Size / _zoom));
+        DrawSetTransform(origin, 0, Vector2.One * _view.Zoom);
+        DrawRect(new Rect2(Vector2.Zero, _view.MapSize), Colors.Black);
+        _terrain.Draw(this, _view.VisibleCells);
 
         DrawSetTransform(Vector2.Zero);
-        var marker = origin + _player.Position / _world.CellSize * _zoom;
+        var marker = origin + _player.Position / _world.CellSize * _view.Zoom;
         DrawRect(new Rect2(marker - Vector2.One * 5.5f, Vector2.One * 11), Colors.Black);
         DrawRect(new Rect2(marker - Vector2.One * 3.5f, Vector2.One * 7), Colors.Gold);
     }

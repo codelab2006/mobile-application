@@ -62,11 +62,7 @@ public sealed class MapTerrain
         if (reveal ? explored : !explored)
             return;
 
-        var unit = _world[row, column];
-        uint rgba = unit.FG != UnitFG.None ? 0x8c6642ffu
-            : unit.BG != UnitBG.None ? 0x524035ffu
-            : unit.SBG != UnitSBG.None ? 0x262326ffu
-            : 0x30506effu;
+        uint rgba = TerrainMaterials.MapColor(_world[row, column]);
         BinaryPrimitives.WriteUInt32BigEndian(chunk.Pixels.AsSpan(offset), rgba);
         if (!chunk.Pending)
         {

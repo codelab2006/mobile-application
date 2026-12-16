@@ -5,18 +5,13 @@ namespace GameApplication;
 
 public partial class WorldRenderer : Node2D
 {
-    private readonly int _tileSize = 48;
     private readonly int _backgroundPadding = 4;
     private World? _world;
-    private Texture2D _sbg = null!;
-    private Texture2D _bg = null!;
-    private Texture2D _fg = null!;
+    private TerrainAtlases _atlases = null!;
 
-    public void Initialize(World world, Texture2D sbg, Texture2D bg, Texture2D fg)
+    public void Initialize(World world, TerrainAtlases atlases)
     {
-        _sbg = sbg;
-        _bg = bg;
-        _fg = fg;
+        _atlases = atlases;
         _world = world;
         QueueRedraw();
     }
@@ -44,13 +39,13 @@ public partial class WorldRenderer : Node2D
             return;
 
         var bounds = GetVisibleBounds(_world);
-        DrawLayer(_world, bounds, _sbg, _backgroundPadding, static unit => (int)unit.SBG);
-        DrawLayer(_world, bounds, _bg, _backgroundPadding, static unit => (int)unit.BG);
-        DrawLayer(_world, bounds, _fg, 0, static unit => (int)unit.FG);
+        DrawLayer(_world, bounds, _backgroundPadding, static unit => TerrainMaterials.Get(unit.SBG));
+        DrawLayer(_world, bounds, _backgroundPadding, static unit => TerrainMaterials.Get(unit.BG));
+        DrawLayer(_world, bounds, 0, static unit => TerrainMaterials.Get(unit.FG));
     }
 
-    private void DrawLayer(World world, Rect2I bounds, Texture2D atlas,
-        int padding, Func<WorldUnit, int> getTile)
+    private void DrawLayer(World world, Rect2I bounds,
+        int padding, Func<WorldUnit, TerrainMaterial> getTile)
     {
         var size = Vector2.One * (world.CellSize + 2 * padding);
         var offset = -Vector2.One * padding;
@@ -58,13 +53,12 @@ public partial class WorldRenderer : Node2D
         {
             for (int column = bounds.Position.X; column < bounds.End.X; column++)
             {
-                int tile = getTile(world[row, column]);
-                if (tile == 0)
+                var tile = getTile(world[row, column]);
+                if (!tile.IsDefined)
                     continue;
 
                 var position = offset + new Vector2(column, row) * world.CellSize;
-                var region = new Rect2(tile * _tileSize, 0, _tileSize, _tileSize);
-                DrawTextureRectRegion(atlas, new Rect2(position, size), region);
+                DrawTextureRectRegion(_atlases[tile.Atlas], new Rect2(position, size), _atlases.Region(tile));
             }
         }
     }

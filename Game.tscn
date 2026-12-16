@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://WorldInput.cs" id="WorldInputScript"]
 [ext_resource type="Script" path="res://Game.cs" id="GameScript"]
 [ext_resource type="Script" path="res://Inventory.cs" id="InventoryScript"]
 [ext_resource type="Script" path="res://WorldMap.cs" id="WorldMapScript"]
@@ -7,38 +8,28 @@
 [ext_resource type="Script" path="res://WorldLighting.cs" id="WorldLightingScript"]
 [ext_resource type="PackedScene" path="res://Player.tscn" id="PlayerScene"]
 [ext_resource type="Script" path="res://TerrainCollision.cs" id="TerrainCollisionScript"]
-[ext_resource type="Shader" path="res://Sun.gdshader" id="SunShader"]
-[ext_resource type="Shader" path="res://Moon.gdshader" id="MoonShader"]
-
-[sub_resource type="ShaderMaterial" id="SunMaterial"]
-resource_local_to_scene = true
-shader = ExtResource("SunShader")
-
-[sub_resource type="ShaderMaterial" id="MoonMaterial"]
-resource_local_to_scene = true
-shader = ExtResource("MoonShader")
+[ext_resource type="Script" path="res://SkyBackground.cs" id="SkyScript"]
 
 [node name="Game" type="Node2D"]
 script = ExtResource("GameScript")
 
 [node name="Background" type="CanvasLayer" parent="."]
 layer = -1
-
-[node name="Sky" type="ColorRect" parent="Background"]
-mouse_filter = 2
 process_priority = 1
 script = ExtResource("WorldLightingScript")
 
+[node name="Sky" type="ColorRect" parent="Background"]
+mouse_filter = 2
+script = ExtResource("SkyScript")
+
 [node name="Sun" type="ColorRect" parent="Background/Sky"]
 visible = false
-material = SubResource("SunMaterial")
 offset_right = 432.0
 offset_bottom = 432.0
 mouse_filter = 2
 
 [node name="Moon" type="ColorRect" parent="Background/Sky"]
 visible = false
-material = SubResource("MoonMaterial")
 offset_right = 400.0
 offset_bottom = 400.0
 mouse_filter = 2
@@ -55,6 +46,9 @@ script = ExtResource("WorldRendererScript")
 script = ExtResource("TerrainCollisionScript")
 
 [node name="Player" parent="." instance=ExtResource("PlayerScene")]
+
+[node name="WorldInput" type="Node2D" parent="."]
+script = ExtResource("WorldInputScript")
 
 [node name="InventoryLayer" type="CanvasLayer" parent="."]
 layer = 2
@@ -78,7 +72,6 @@ layer = 3
 
 [node name="WorldMap" type="Control" parent="MapLayer"]
 visible = false
-process_mode = 3
 process_priority = -1
 process_physics_priority = 1
 texture_filter = 1
@@ -91,6 +84,7 @@ mouse_filter = 2
 script = ExtResource("WorldMapScript")
 
 [node name="Loading" type="CanvasLayer" parent="."]
+layer = 4
 
 [node name="Background" type="ColorRect" parent="Loading"]
 anchors_preset = 15

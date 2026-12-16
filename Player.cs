@@ -4,22 +4,18 @@ namespace GameApplication;
 
 public partial class Player : CharacterBody2D
 {
-    private readonly float _startSpeed = 50f;
-    private readonly float _acceleration = 100f;
-    private readonly float _damping = 17.260925f;
-    private readonly float _gravity = 600f;
-    private readonly float _jumpSpeed = 360f;
-    private readonly float _riseAcceleration = 900f;
-    private readonly float _maxSpeed = 800f;
-
+    private readonly PlayerMovement _movement = new();
+    private Vector2 _lastPhysicsPosition;
     private PlayerVisual _visual = null!;
     private TorchLight _torchLight = null!;
     private PlayerDust _dust = null!;
     private RectangleShape2D _shape = null!;
     private TerrainCollision _terrain = null!;
-    private WorldLighting _lighting = null!;
     private World _world = null!;
     private bool _arrowHeld;
+    private int _terrainRevision;
+    private readonly ItemUsePlayback _playback = new();
+    private ItemUseAction? _action;
 
     public override void _Ready()
     {
@@ -30,14 +26,12 @@ public partial class Player : CharacterBody2D
         SetPhysicsProcess(false);
     }
 
-    public void Initialize(World world, TerrainCollision terrain, WorldLighting lighting, Texture2D dustTexture)
+    public void Initialize(World world, TerrainCollision terrain, Texture2D dustTexture)
     {
         _world = world;
         _terrain = terrain;
-        _lighting = lighting;
         _terrain.Initialize(world.CellSize);
         _dust.Initialize(dustTexture);
-        SetPhysicsProcess(true);
     }
 
     public void ApplyAppearance(PlayerAppearance appearance)
@@ -47,24 +41,28 @@ public partial class Player : CharacterBody2D
 
     public void Equip(Item? item)
     {
-        _visual.Equip(item);
+        _playback.Cancel();
+        _action = item?.UseAction;
+        _visual.Equip(item, _playback);
         _torchLight.SetLightSource(item as ILightSource);
     }
 
     public void UseItem(Vector2 target)
     {
-        if (!_visual.CanUseItem)
+        if (_action == null)
             return;
 
         if (Velocity.X == 0 && target.X != Position.X)
             _visual.FlipH = target.X < Position.X;
-        _visual.StartItemUse();
+        var cell = (Vector2I)(target / _world.CellSize).Floor();
+        if (_playback.TryStart(_action, new ItemUseContext(this, target, cell)))
+            _visual.RefreshPose();
     }
 
     public override void _Process(double delta)
     {
         if (_world != null)
-            _torchLight.UpdateLight(_world, _visual.FlipH, _lighting);
+            _torchLight.UpdateLight(_world, _visual.FlipH);
     }
 
     public bool OverlapsCell(Vector2I cell)
@@ -78,26 +76,22 @@ public partial class Player : CharacterBody2D
         UpdatePixelStep();
         _terrain.UpdateAround(_world, Position);
         float dt = (float)delta;
+        bool handChanged = _playback.Advance(dt);
         var feetOffset = Vector2.Down * (_shape.Size.Y / 2);
         var previousFeet = GlobalPosition + feetOffset;
         if (_arrowHeld)
         {
+            if (handChanged)
+                _visual.RefreshPose();
             _dust.Advance(dt, previousFeet, previousFeet, 0, false);
             return;
         }
 
-        bool wasGrounded = IsOnFloor();
-        float direction = Input.GetAxis("move_left", "move_right");
-        float horizontal = UpdateHorizontalSpeed(direction, dt);
-        float vertical = Velocity.Y + _gravity * dt;
-        bool rising = Input.IsActionPressed("rise");
-        if (IsOnFloor() && (rising || Input.IsActionPressed("jump")))
-            vertical -= _jumpSpeed;
-        if (rising)
-            vertical -= _riseAcceleration * dt;
-
-        Velocity = new Vector2(horizontal, Mathf.Clamp(vertical, -_maxSpeed, _maxSpeed));
-        bool walking = IsOnFloor() && vertical >= 0 && horizontal != 0;
+        bool wasGrounded = HasSupport();
+        Velocity = _movement.NextVelocity(Velocity, Input.GetAxis("move_left", "move_right"),
+            wasGrounded, Input.IsActionPressed("jump"), Input.IsActionPressed("rise"), dt);
+        float horizontal = Velocity.X;
+        bool walking = wasGrounded && Velocity.Y >= 0 && horizontal != 0;
         var forward = new Vector2(horizontal * dt, 0);
         bool steppedUp = walking && TestMove(GlobalTransform, forward) && CanStepUp(forward);
         if (steppedUp)
@@ -124,10 +118,11 @@ public partial class Player : CharacterBody2D
         if (IsOnCeiling() && Velocity.Y < 0)
             Velocity = new Vector2(Velocity.X, 0);
 
+        _lastPhysicsPosition = GlobalPosition;
         _dust.Advance(dt, previousFeet, GlobalPosition + feetOffset, Mathf.Abs(Velocity.X),
             wasGrounded && IsOnFloor());
-        float ratio = Mathf.Clamp((Mathf.Abs(Velocity.X) - _startSpeed) / (_maxSpeed - _startSpeed), 0, 1);
-        _visual.UpdatePose(IsOnFloor(), Velocity.X, ratio, dt);
+        float ratio = _movement.RunRatio(Velocity.X);
+        _visual.UpdatePose(IsOnFloor(), Velocity.X, ratio, dt, handChanged);
     }
 
     private void UpdatePixelStep()
@@ -152,19 +147,14 @@ public partial class Player : CharacterBody2D
         Position = (Position + offset).Clamp(halfSize, new Vector2(_world.Width, _world.Height) - halfSize);
     }
 
-    private float UpdateHorizontalSpeed(float direction, float dt)
+    private bool HasSupport()
     {
-        float speed = Velocity.X;
-        if ((IsOnFloor() && direction == 0) || speed * direction < 0)
-        {
-            speed *= Mathf.Exp(-_damping * dt);
-            return Mathf.Abs(speed) < 1 ? 0 : speed;
-        }
+        // 直接微调、传送或编辑地形后，上一帧的接地结果可能失效。
+        if (_lastPhysicsPosition == GlobalPosition && _terrainRevision == _world.Revision)
+            return IsOnFloor();
 
-        if (speed == 0)
-            return direction * _startSpeed;
-
-        return Mathf.Clamp(speed + direction * _acceleration * dt, -_maxSpeed, _maxSpeed);
+        _terrainRevision = _world.Revision;
+        return TestMove(GlobalTransform, Vector2.Down * FloorSnapLength);
     }
 
     private bool CanStepUp(Vector2 forward)

@@ -9,8 +9,6 @@ public sealed class AmbientLightMap
 {
     private readonly float _surface = 0.8f;
     private readonly float _minimum = 0.02f;
-    private readonly float _wallDecay = 0.85f;
-    private readonly float _solidDecay = 0.35f;
     private readonly Queue<int> _pending = new();
     private float[] _intensity = [];
     private float[] _decay = [];
@@ -22,7 +20,7 @@ public sealed class AmbientLightMap
     public void Update(World world, Rect2 view, ShaderMaterial material)
     {
         // 按最慢的背景墙衰减预留传播范围，视口之外的光源也能照进画面。
-        int reach = Mathf.CeilToInt(Mathf.Log(_minimum / _surface) / Mathf.Log(_wallDecay));
+        int reach = Mathf.CeilToInt(Mathf.Log(_minimum / _surface) / Mathf.Log(TerrainMaterials.WallDecay));
         var start = (Vector2I)(view.Position / world.CellSize).Floor();
         var size = (Vector2I)(view.Size / world.CellSize).Ceil() + Vector2I.One;
         var required = new Rect2I(start, size).Grow(reach + 1);
@@ -92,7 +90,7 @@ public sealed class AmbientLightMap
                     continue;
                 }
 
-                _decay[index] = world.IsSolid(y, x) ? _solidDecay : _wallDecay;
+                _decay[index] = TerrainMaterials.Top(world[y, x]).AmbientDecay;
                 bool exposed = IsAir(world, y - 1, x) || IsAir(world, y + 1, x)
                     || IsAir(world, y, x - 1) || IsAir(world, y, x + 1);
                 _intensity[index] = exposed ? _surface : 0;

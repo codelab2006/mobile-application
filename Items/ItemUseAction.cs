@@ -4,7 +4,7 @@ namespace GameApplication;
 
 public sealed class ItemUseAction
 {
-    private readonly Action? _completed;
+    private readonly Action<ItemUseContext>? _completed;
     private readonly float[] _angles;
 
     public ItemPose Pose { get; }
@@ -12,7 +12,7 @@ public sealed class ItemUseAction
     public float FrameRate { get; }
     public int FrameCount => _angles.Length;
 
-    public ItemUseAction(ItemPose pose, bool repeatWhileHeld, float frameRate, float[] angles, Action? completed = null)
+    public ItemUseAction(ItemPose pose, bool repeatWhileHeld, float frameRate, float[] angles, Action<ItemUseContext>? completed = null)
     {
         if (!float.IsFinite(frameRate) || frameRate <= 0)
             throw new ArgumentOutOfRangeException(nameof(frameRate));
@@ -27,10 +27,10 @@ public sealed class ItemUseAction
     public static ItemUseAction Swing(ItemPose pose) =>
         new(pose, true, 18, [-175, -145, -115, -85, -55, -25]);
 
-    public static ItemUseAction Drink(ItemPose pose, Action completed) =>
+    public static ItemUseAction Drink(ItemPose pose, Action<ItemUseContext> completed) =>
         new(pose, false, 18, [-75, -85, -95], completed);
 
     public float GetRotation(int frame) => _angles[frame];
 
-    public void Complete() => _completed?.Invoke();
+    public void Complete(ItemUseContext context) => _completed?.Invoke(context);
 }

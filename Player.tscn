@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://WorldCamera.cs" id="WorldCameraScript"]
 [ext_resource type="Script" path="res://Player.cs" id="PlayerScript"]
 [ext_resource type="Script" path="res://PlayerDust.cs" id="DustScript"]
 [ext_resource type="Script" path="res://PlayerVisual.cs" id="VisualScript"]
@@ -86,3 +87,4 @@ use_parent_material = true
 script = ExtResource("DustScript")
 
 [node name="Camera2D" type="Camera2D" parent="."]
+script = ExtResource("WorldCameraScript")

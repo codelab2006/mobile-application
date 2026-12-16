@@ -7,13 +7,36 @@ namespace GameApplication.Tests;
 
 public partial class CoreRules : Node
 {
+    private SubViewport _viewport = null!;
+
     public override async void _Ready()
     {
         try
         {
             bool expectFailure = Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--expect-load-failure");
+            GetWindow().Size = new Vector2I(1600, 960);
+            if (Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--expect-scene-failure"))
+            {
+                var menu = GD.Load<PackedScene>("res://Menu.tscn").Instantiate<Menu>();
+                AddChild(menu);
+                var failure = menu.GetNode<Label>("Actions/Failure");
+                Check(!failure.Visible, "Menu initially ready");
+                await Tick(1);
+                menu.GetNode<Button>("Actions/Start").EmitSignal(BaseButton.SignalName.Pressed);
+                Check(failure.IsVisibleInTree() && failure.Text == "GAME_LOAD_FAILED", "Scene load error in menu");
+                GD.Print("Core rules passed");
+                GetTree().Quit();
+                return;
+            }
             var game = GD.Load<PackedScene>("res://Game.tscn").Instantiate<Game>();
-            AddChild(game);
+            // 独立视口只接收测试投递的事件，桌面鼠标不能改变悬停控件。
+            _viewport = new SubViewport
+            {
+                Size = new Vector2I(1600, 960),
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always
+            };
+            AddChild(_viewport);
+            _viewport.AddChild(game);
             var loading = game.GetNode<CanvasLayer>("Loading");
             var status = loading.GetNode<Label>("Status");
             var inventory = game.GetNode<Inventory>("InventoryLayer/Inventory");
@@ -23,8 +46,16 @@ public partial class CoreRules : Node
 
             if (expectFailure)
             {
-                Check(loading.Visible && status.Text == "GAME_LOAD_FAILED", "Missing texture must keep failure overlay");
-                Check(!inventory.Visible && !game.GetNode<Player>("Player").IsPhysicsProcessing(),
+                Check(loading.Visible && status.Text == "GAME_LOAD_FAILED", "Missing resource must keep failure overlay");
+                Press(Key.F10);
+                Press(Key.M);
+                Mouse(MouseButton.WheelUp, new Vector2(800, 450), 2, true);
+                await Tick(2);
+                var camera = game.GetNodeOrNull<WorldCamera>("Player/Camera2D");
+                Check(!GetTree().Paused && !game.CanProcess() && !game.GetNode<WorldMap>("MapLayer/WorldMap").CanProcess()
+                    && (camera == null || (!camera.TopLevel && camera.Zoom == Vector2.One)), "Failed game ignores input");
+                Check(!inventory.Visible && !game.IsPhysicsProcessing() &&
+                    game.GetNodeOrNull<Player>("Player")?.IsPhysicsProcessing() != true,
                     "Failed initialization must not start gameplay");
             }
             else
@@ -32,9 +63,16 @@ public partial class CoreRules : Node
                 Check(!loading.Visible && inventory.Visible && inventory.GetNode<TextureButton>("Toggle").TextureNormal != null,
                     "Inventory must be ready on startup");
                 TestWorld();
+                TestMapView();
+                await TestTerrainRendering();
                 TestDayNight();
-                TestPlayback();
+                TestPlayback(game.GetNode<Player>("Player"));
                 await TestGame(game, inventory);
+                await TestInput(game, inventory);
+                _viewport.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Tick(1);
+                await TestPhysics();
             }
             GD.Print("Core rules passed");
             GetTree().Quit();
@@ -49,6 +87,9 @@ public partial class CoreRules : Node
     private static void TestWorld()
     {
         var world = new World();
+        TestTerrain(world);
+        TestTorchMask(world);
+        int revision = world.Revision;
         int changes = 0;
         world.CellChanged += (row, column) =>
         {
@@ -62,16 +103,21 @@ public partial class CoreRules : Node
         world.AddLayer(0, 1);
         world.AddLayer(0, 1, allowForeground: false);
         Check(world[0, 1].BG == UnitBG.Dirt && !world.IsSolid(0, 1), "Blocked foreground");
-        world.AddLayer(0, 1);
-        world.AddLayer(0, 1);
-        Check(world.IsSolid(0, 1), "Foreground collision");
+        world.AdvanceEdit(0, 1, true);
+        world.AdvanceEdit(0, 1, false);
+        Check(world[0, 1].FG == UnitFG.Dirt && changes == 3, "First foreground is dirt, blocked edit keeps it");
+        world.AdvanceEdit(0, 1, true);
+        Check(world[0, 1].FG == UnitFG.Stone && world.IsSolid(0, 1) && changes == 4, "Next foreground is stone");
+        world.AdvanceEdit(0, 1, true);
+        Check(world[0, 1].FG == UnitFG.Stone && changes == 4 && world.Revision == revision + 4,
+            "No edit beyond last foreground");
         world.RemoveLayer(0, 1);
         Check(!world.IsSolid(0, 1) && world[0, 1].BG == UnitBG.Dirt, "Foreground removed first");
         world.RemoveLayer(0, 1);
         Check(world.HasTerrain(0, 1) && world[0, 1].BG == UnitBG.None, "Background removed second");
         world.RemoveLayer(0, 1);
         world.RemoveLayer(0, 1);
-        Check(!world.HasTerrain(0, 1) && changes == 6 && world.Revision == 6, "Only actual edits notify");
+        Check(!world.HasTerrain(0, 1) && changes == 7 && world.Revision == revision + 7, "Only actual edits notify");
     }
 
     private static void TestDayNight()
@@ -85,25 +131,30 @@ public partial class CoreRules : Node
         Check(cycle.Advance(6) == start, "Full cycle");
     }
 
-    private static void TestPlayback()
+    private static void TestPlayback(Player player)
     {
+        var context = new ItemUseContext(player, new Vector2(45, 60), new Vector2I(2, 3));
         int completed = 0;
-        var drink = ItemUseAction.Drink(default, () => completed++);
+        var drink = ItemUseAction.Drink(default, used =>
+        {
+            Check(used.User == player && used.Target == context.Target && used.Cell == context.Cell, "Original target");
+            completed++;
+        });
         var playback = new ItemUsePlayback();
-        Check(!playback.TryStart(null) && playback.TryStart(drink), "Only usable equipment can start");
-        Check(!playback.TryStart(drink) && playback.RotationDegrees == -75, "No overlapping actions");
+        Check(!playback.TryStart(null, context) && playback.TryStart(drink, context), "Only usable equipment can start");
+        Check(!playback.TryStart(drink, default) && playback.RotationDegrees == -75, "No overlapping actions");
         playback.Advance(1f / 18);
         Check(playback.RotationDegrees == -85, "Drink frame two");
         playback.Cancel();
         playback.Advance(1);
-        Check(completed == 0 && playback.TryStart(drink), "Cancel without completion");
+        Check(completed == 0 && playback.TryStart(drink, context), "Cancel without completion");
         playback.Advance(2f / 18);
         Check(playback.RotationDegrees == -95 && completed == 0, "Drink frame three");
         playback.Advance(1f / 18);
         playback.Advance(1);
         Check(completed == 1 && playback.Current == null, "Complete exactly once");
         var custom = new ItemUseAction(default, true, 2, [20, 40]);
-        Check(playback.TryStart(custom) && playback.Advance(0.5f) && playback.RotationDegrees == 40,
+        Check(playback.TryStart(custom, context) && playback.Advance(0.5f) && playback.RotationDegrees == 40,
             "Custom frame rate and rotation");
         Check(playback.Advance(2) && playback.Current == null, "Large time step");
     }
@@ -134,9 +185,16 @@ public partial class CoreRules : Node
         var equipment = player.GetNode<PlayerEquipment>("Visual/Composite/Parts/Equipment");
         var blade = inventory.Equipped!;
         Check(blade is Blade && blade.UseAction is { RepeatWhileHeld: true, FrameCount: 6 }, "Default blade");
+        MoveMouse(new Vector2(900, 450));
         Click(true);
         await Tick(22);
         Check(equipment.RotationDegrees < -170, "Held swing repeats");
+        MoveMouse(new Vector2(40, 40));
+        await Tick(22);
+        Check(_viewport.GuiGetHoveredControl() == inventory && equipment.RotationDegrees == 0, "UI blocks held repeat");
+        MoveMouse(new Vector2(900, 450));
+        await Tick(2);
+        Check(_viewport.GuiGetHoveredControl() == null && equipment.RotationDegrees < -170, "Leave UI to resume");
         Click(false);
         Press(Key.Key6);
         await Tick(1);
@@ -175,13 +233,13 @@ public partial class CoreRules : Node
 
     private void Press(Key key)
     {
-        GetViewport().PushInput(new InputEventKey { Keycode = key, Pressed = true }, true);
-        GetViewport().PushInput(new InputEventKey { Keycode = key }, true);
+        _viewport.PushInput(new InputEventKey { Keycode = key, Pressed = true }, true);
+        _viewport.PushInput(new InputEventKey { Keycode = key }, true);
     }
 
     private void Click(bool pressed)
     {
-        GetViewport().PushInput(new InputEventMouseButton
+        _viewport.PushInput(new InputEventMouseButton
         {
             ButtonIndex = MouseButton.Left, Pressed = pressed, Position = new Vector2(900, 450)
         }, true);
