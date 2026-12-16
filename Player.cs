@@ -13,6 +13,7 @@ public partial class Player : CharacterBody2D
     private readonly float _maxSpeed = 800f;
 
     private PlayerVisual _visual = null!;
+    private PlayerDust _dust = null!;
     private RectangleShape2D _shape = null!;
     private TerrainCollision _terrain = null!;
     private World _world = null!;
@@ -21,15 +22,17 @@ public partial class Player : CharacterBody2D
     public override void _Ready()
     {
         _visual = GetNode<PlayerVisual>("Visual");
+        _dust = GetNode<PlayerDust>("Dust");
         _shape = (RectangleShape2D)GetNode<CollisionShape2D>("Collider").Shape;
         SetPhysicsProcess(false);
     }
 
-    public void Initialize(World world, TerrainCollision terrain)
+    public void Initialize(World world, TerrainCollision terrain, Texture2D dustTexture)
     {
         _world = world;
         _terrain = terrain;
         _terrain.Initialize(world.CellSize);
+        _dust.Initialize(dustTexture);
         SetPhysicsProcess(true);
     }
 
@@ -48,10 +51,16 @@ public partial class Player : CharacterBody2D
     {
         UpdatePixelStep();
         _terrain.UpdateAround(_world, Position);
-        if (_arrowHeld)
-            return;
-
         float dt = (float)delta;
+        var feetOffset = Vector2.Down * (_shape.Size.Y / 2);
+        var previousFeet = GlobalPosition + feetOffset;
+        if (_arrowHeld)
+        {
+            _dust.Advance(dt, previousFeet, previousFeet, 0, false);
+            return;
+        }
+
+        bool wasGrounded = IsOnFloor();
         float direction = Input.GetAxis("move_left", "move_right");
         float horizontal = UpdateHorizontalSpeed(direction, dt);
         float vertical = Velocity.Y + _gravity * dt;
@@ -89,6 +98,8 @@ public partial class Player : CharacterBody2D
         if (IsOnCeiling() && Velocity.Y < 0)
             Velocity = new Vector2(Velocity.X, 0);
 
+        _dust.Advance(dt, previousFeet, GlobalPosition + feetOffset, Mathf.Abs(Velocity.X),
+            wasGrounded && IsOnFloor());
         float ratio = Mathf.Clamp((Mathf.Abs(Velocity.X) - _startSpeed) / (_maxSpeed - _startSpeed), 0, 1);
         _visual.UpdatePose(IsOnFloor(), Velocity.X, ratio, dt);
     }

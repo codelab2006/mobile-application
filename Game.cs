@@ -39,7 +39,8 @@ public partial class Game : Node2D
             var appearance = LoadDefaultAppearanceAsync(tree);
             var clouds = LoadCloudsAsync(tree);
             var items = ItemResources.LoadAsync(path => LoadTextureAsync(tree, path));
-            await Task.WhenAll(atlases, appearance, clouds, items);
+            var dust = LoadTextureAsync(tree, "res://Assets/Effects/dust-puff.png");
+            await Task.WhenAll(atlases, appearance, clouds, items, dust);
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
@@ -60,14 +61,14 @@ public partial class Game : Node2D
             _camera.LimitBottom = world.Height;
             _camera.ForceUpdateScroll();
             renderer.Initialize(world, sbg, bg, fg);
-            lighting.Initialize(world, renderer, _playerVisual, await clouds);
+            lighting.Initialize(world, renderer, _player, await clouds);
 
             // Initialize 只请求重绘，等首帧绘制完成再移除遮挡。
             if (DisplayServer.GetName() != "headless")
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (IsInstanceValid(loading) && loading.IsInsideTree())
             {
-                _player.Initialize(world, terrain);
+                _player.Initialize(world, terrain, await dust);
                 map.Initialize(world, _player);
                 _world = world;
                 _inventory.Initialize(_playerVisual.Equip, itemResources.CreateDefaultHotbar());

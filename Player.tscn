@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://Player.cs" id="PlayerScript"]
+[ext_resource type="Script" path="res://PlayerDust.cs" id="DustScript"]
 [ext_resource type="Script" path="res://PlayerVisual.cs" id="VisualScript"]
 [ext_resource type="Script" path="res://PlayerEquipment.cs" id="EquipmentScript"]
 
@@ -14,6 +15,7 @@ script = ExtResource("PlayerScript")
 shape = SubResource("PlayerShape")
 
 [node name="Visual" type="Sprite2D" parent="."]
+use_parent_material = true
 texture_filter = 1
 script = ExtResource("VisualScript")
 
@@ -55,5 +57,9 @@ script = ExtResource("EquipmentScript")
 
 [node name="Hand" type="Sprite2D" parent="Visual/Composite/Parts/Equipment"]
 centered = false
+
+[node name="Dust" type="Node2D" parent="."]
+use_parent_material = true
+script = ExtResource("DustScript")
 
 [node name="Camera2D" type="Camera2D" parent="."]

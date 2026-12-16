@@ -6,6 +6,10 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ## Features
 
+### v0.0.19
+
+- 地面跑动速度达到每秒 240 个世界单位后，每跑 10 个单位，脚后扬起两团[灰尘](PlayerDust.cs)。灰尘向后上方飘散，随环境光变暗。停下或腾空后不再扬尘，已有灰尘逐渐消散。打开地图时灰尘暂停。
+
 ### v0.0.18
 
 - 快捷栏第 3 格新增铁斧。按 `3` 装备，左键挥动，按住可连续播放。铁斧使用独立的握持位置和尺寸，目前不判定命中，也不改变地形。
@@ -105,7 +109,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.3
 
-- [Game](Game.cs) 先并行加载 SBG、BG、FG 三张地形图集、五张默认角色贴图、五张云图集和[道具资源](Items/ItemResources.cs)，显示「Loading resources...」。全部加载成功后才在后台创建 `World`，提示切换为「Creating world...」。加载期间使用全屏黑色背景，世界首帧绘制完成后隐藏整个加载层。任一阶段失败时保留遮挡并显示「Failed to load the game.」。
+- [Game](Game.cs) 先并行加载 SBG、BG、FG 三张地形图集、五张默认角色贴图、灰尘贴图、五张云图集和[道具资源](Items/ItemResources.cs)，显示「Loading resources...」。全部加载成功后才在后台创建 `World`，提示切换为「Creating world...」。加载期间使用全屏黑色背景，世界首帧绘制完成后隐藏整个加载层。任一阶段失败时保留遮挡并显示「Failed to load the game.」。
 - [ItemResources](Items/ItemResources.cs) 统一加载道具图集和握持手部贴图，并配置初始快捷栏。道具的图标区域、缩放及握姿由 [Item](Items/Item.cs) 定义。
 
 ### v0.0.2

@@ -34,7 +34,7 @@ public partial class WorldLighting : ColorRect
 #endif
     }
 
-    public void Initialize(World world, CanvasItem terrain, CanvasItem playerVisual, CloudLayer[] cloudLayers)
+    public void Initialize(World world, CanvasItem terrain, CanvasItem player, CloudLayer[] cloudLayers)
     {
         _sky.Shader = GD.Load<Shader>("res://Sky.gdshader")
             ?? throw new InvalidOperationException("Failed to load sky shader.");
@@ -46,7 +46,7 @@ public partial class WorldLighting : ColorRect
         foreach (var layer in _cloudLayers)
             layer.Initialize(_clouds, GetViewportRect().Size);
         Material = _sky;
-        terrain.Material = playerVisual.Material = _ambient;
+        terrain.Material = player.Material = _ambient;
         UpdateLighting(world, 0);
         _world = world;
     }
