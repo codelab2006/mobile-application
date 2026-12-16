@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://Player.cs" id="PlayerScript"]
 [ext_resource type="Script" path="res://PlayerVisual.cs" id="VisualScript"]
+[ext_resource type="Script" path="res://PlayerEquipment.cs" id="EquipmentScript"]
 
 [sub_resource type="RectangleShape2D" id="PlayerShape"]
 size = Vector2(23, 53)
@@ -45,5 +46,14 @@ position = Vector2(0, -16)
 [node name="FrontHand" type="Sprite2D" parent="Visual/Composite/Parts"]
 
 [node name="FrontRunHand" type="Sprite2D" parent="Visual/Composite/Parts"]
+
+[node name="Equipment" type="Node2D" parent="Visual/Composite/Parts"]
+visible = false
+script = ExtResource("EquipmentScript")
+
+[node name="Item" type="Sprite2D" parent="Visual/Composite/Parts/Equipment"]
+
+[node name="Hand" type="Sprite2D" parent="Visual/Composite/Parts/Equipment"]
+centered = false
 
 [node name="Camera2D" type="Camera2D" parent="."]

@@ -16,31 +16,70 @@ public partial class Inventory : Control
     ];
 
     private Texture2D _slot = null!;
-    private int _selected;
+    private InventorySlots _slots = null!;
+    private Sprite2D _draggedItem = null!;
     private bool _expanded;
-    private ulong _numberFrame;
     private int _rightmostKey = -1;
+    private int _wheelSteps;
+
+    public bool IsDragging => _slots.Dragged != null;
+    private int TargetColumn => Mathf.PosMod((_rightmostKey >= 0 ? _rightmostKey : _slots.Selected)
+        + _wheelSteps, _numberKeys.Length);
+    public Item? Equipped => _slots.Equipped;
+
+    public (Item? Equipped, bool IsDragging) PreviewInput() => _slots.Preview(TargetColumn);
 
     public override void _Ready()
     {
+        _slots = new InventorySlots(_rows, _numberKeys.Length);
+        _draggedItem = GetNode<Sprite2D>("DraggedItem");
         _slot = GD.Load<Texture2D>("res://Assets/Inventory/slot.png");
         var toggle = GetNode<TextureButton>("Toggle");
         toggle.Position = new Vector2(_numberKeys.Length * _cellSize + 10, 0);
         toggle.Pressed += Toggle;
-        GetViewport().SizeChanged += QueueRedraw;
+        GetViewport().SizeChanged += RefreshView;
         UpdateSize();
+    }
+
+    public void Initialize(Action<Item?> equip, params Item?[] hotbar)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(hotbar.Length, _numberKeys.Length);
+        _slots.EquipmentChanged += equip;
+        for (int column = 0; column < hotbar.Length; column++)
+            _slots.SetItem(0, column, hotbar[column]);
+        Show();
     }
 
     public override void _ExitTree()
     {
-        GetViewport().SizeChanged -= QueueRedraw;
+        GetViewport().SizeChanged -= RefreshView;
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationPaused || what == NotificationApplicationFocusOut)
+        {
+            ResetSelectionInput();
+            _slots?.ClearClicks();
+        }
+        if (what == NotificationUnpaused && IsNodeReady())
+            RefreshView();
+    }
+
+    private void RefreshView()
+    {
+        // 窗口或背包尺寸变化时，即使鼠标静止，悬停控件也可能改变。
+        GetViewport().UpdateMouseCursorState();
+        if (IsDragging)
+            _draggedItem.Position = GetLocalMousePosition();
+        QueueRedraw();
     }
 
     private void Toggle()
     {
         _expanded = !_expanded;
         UpdateSize();
-        QueueRedraw();
+        RefreshView();
     }
 
     private void UpdateSize()
@@ -53,13 +92,14 @@ public partial class Inventory : Control
         if (!IsVisibleInTree())
             return;
 
+        if ((IsDragging || _slots.HasClicks) && @event is InputEventMouseMotion motion)
+            _draggedItem.Position = MakeCanvasPositionLocal(motion.Position);
+
         // 普通滚轮在整个视口内切换快捷格，Ctrl + 滚轮保留给世界相机。
         if (@event is InputEventMouseButton { Pressed: true, CtrlPressed: false } wheel &&
             wheel.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {
-            int step = wheel.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
-            int count = _numberKeys.Length;
-            Select((_selected + step + count) % count);
+            _wheelSteps += wheel.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
             GetViewport().SetInputAsHandled();
         }
     }
@@ -79,37 +119,49 @@ public partial class Inventory : Control
                 return;
 
             // 同帧多个数字键按快捷栏从左到右的顺序取最右格，0 对应最后一格。
-            ulong frame = Engine.GetProcessFrames();
-            _rightmostKey = frame == _numberFrame ? Math.Max(_rightmostKey, index) : index;
-            _numberFrame = frame;
-            Select(_rightmostKey);
+            _rightmostKey = Math.Max(_rightmostKey, index);
         }
         GetViewport().SetInputAsHandled();
     }
 
+    private void ResetSelectionInput()
+    {
+        _rightmostKey = -1;
+        _wheelSteps = 0;
+    }
+
+    public void ApplyPendingInput()
+    {
+        if (_rightmostKey < 0 && _wheelSteps == 0 && !_slots.HasClicks)
+            return;
+
+        // 先选数字键对应格，再累计滚轮位移，最后按点击顺序处理槽位。
+        int column = TargetColumn;
+        ResetSelectionInput();
+        _slots.ApplyInput(column);
+        _draggedItem.Texture = _slots.Dragged?.Icon;
+        QueueRedraw();
+    }
+
     public override void _GuiInput(InputEvent @event)
     {
-        if (_expanded || @event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
+        if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click ||
+            !new Rect2(Vector2.Zero, Size).HasPoint(click.Position))
             return;
 
         int column = (int)(click.Position.X / _cellSize);
-        if (GetSlotRect(column, 0, GetViewportTransform().Scale).HasPoint(click.Position))
-            Select(column);
-    }
-
-    private void Select(int index)
-    {
-        if (_selected == index)
+        int row = (int)(click.Position.Y / _cellSize);
+        if (!GetSlotRect(column, row, GetViewportTransform().Scale).HasPoint(click.Position))
             return;
 
-        _selected = index;
-        QueueRedraw();
+        _slots.QueueClick(row, column, _expanded);
+        _draggedItem.Position = click.Position;
     }
 
     private Rect2 GetSlotRect(int column, int row, Vector2 scale)
     {
         var center = (new Vector2(column, row) + Vector2.One / 2) * _cellSize;
-        var size = _slot.GetSize() * (row == 0 && column == _selected ? _selectedScale : 1f);
+        var size = _slot.GetSize() * (row == 0 && column == _slots.Selected ? _selectedScale : 1f);
         var position = center - size / 2;
         // 窗口缩小时对齐屏幕像素，避免采样漏掉 1 像素的边框。
         if (scale.X < 1)
@@ -129,8 +181,11 @@ public partial class Inventory : Control
         {
             for (int column = 0; column < _numberKeys.Length; column++)
             {
-                var tint = row == 0 && column == _selected ? Colors.White : Colors.Silver;
-                DrawTextureRect(_slot, GetSlotRect(column, row, scale), false, tint);
+                var rect = GetSlotRect(column, row, scale);
+                if (_slots[row, column] is Item item)
+                    DrawTexture(item.Icon, rect.GetCenter() - item.Icon.GetSize() / 2);
+                var tint = row == 0 && column == _slots.Selected ? Colors.White : Colors.Silver;
+                DrawTextureRect(_slot, rect, false, tint);
             }
         }
     }

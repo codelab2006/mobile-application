@@ -71,6 +71,9 @@ focus_mode = 0
 action_mode = 0
 texture_normal = ExtResource("InventoryIcon")
 
+[node name="DraggedItem" type="Sprite2D" parent="InventoryLayer/Inventory"]
+texture_filter = 1
+
 [node name="MapLayer" type="CanvasLayer" parent="."]
 layer = 3
 

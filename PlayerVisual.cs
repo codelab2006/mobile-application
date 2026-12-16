@@ -13,6 +13,7 @@ public partial class PlayerVisual : Sprite2D
     ];
 
     private SubViewport _composite = null!;
+    private PlayerEquipment _equipment = null!;
     private Sprite2D _head = null!;
     private Sprite2D _body = null!;
     private Sprite2D _backHand = null!;
@@ -31,6 +32,7 @@ public partial class PlayerVisual : Sprite2D
     {
         _composite = GetNode<SubViewport>("Composite");
         var parts = _composite.GetNode<Node2D>("Parts");
+        _equipment = parts.GetNode<PlayerEquipment>("Equipment");
         _head = parts.GetNode<Sprite2D>("Head");
         _body = parts.GetNode<Sprite2D>("Body");
         _backHand = parts.GetNode<Sprite2D>("BackHand");
@@ -65,25 +67,45 @@ public partial class PlayerVisual : Sprite2D
     // 奇数尺寸向下取整，避免未旋转的部件落在半像素上。
     private static Vector2 GetCenter(Texture2D texture) => (texture.GetSize() / 2).Floor();
 
+    public void SetHoldTextures(Texture2D extended, Texture2D flexed)
+    {
+        _equipment.SetHoldTextures(extended, flexed);
+    }
+
+    public void Equip(Item? item)
+    {
+        _equipment.Equip(item);
+        ApplyPose(_pose, _frame);
+    }
+
+    public void UseItem(float direction)
+    {
+        if (direction != 0)
+            FlipH = direction < 0;
+        if (_equipment.StartSwing())
+            ApplyPose(_pose, _frame);
+    }
+
     public void UpdatePose(bool grounded, float horizontalSpeed, float speedRatio, float delta)
     {
+        bool handChanged = _equipment.Advance(delta);
         if (horizontalSpeed != 0)
             FlipH = horizontalSpeed < 0;
 
         if (!grounded || horizontalSpeed == 0)
         {
             _phase = 0;
-            SetPose(grounded ? Pose.Idle : Pose.Jump, 0);
+            SetPose(grounded ? Pose.Idle : Pose.Jump, 0, handChanged);
             return;
         }
 
-        SetPose(Pose.Run, (int)_phase);
+        SetPose(Pose.Run, (int)_phase, handChanged);
         _phase = (_phase + Mathf.Lerp(16f, 24f, speedRatio) * delta) % _legOffsets.Length;
     }
 
-    private void SetPose(Pose pose, int frame)
+    private void SetPose(Pose pose, int frame, bool handChanged)
     {
-        if (_pose == pose && _frame == frame)
+        if (!handChanged && _pose == pose && _frame == frame)
             return;
 
         _pose = pose;
@@ -123,6 +145,9 @@ public partial class PlayerVisual : Sprite2D
                 Place(_frontLeg, new Vector2(-2, 8), 28, new Vector2(0, 8));
                 break;
         }
+
+        if (_equipment.ApplyPose(pose == Pose.Jump, running, _handOffsets[frame], _frontHand.Texture))
+            _frontHand.Visible = _frontRunHand.Visible = false;
 
         _composite.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 
@@ -9,6 +10,13 @@ public partial class Game : Node2D
     private World? _world;
     private Player _player = null!;
     private Camera2D _camera = null!;
+    private Inventory _inventory = null!;
+    private PlayerVisual _playerVisual = null!;
+    private bool _useHeld;
+    private Item? _pressedItem;
+    private Vector2? _pendingUsePosition;
+    private bool _editMode;
+    private readonly List<(Vector2I Cell, MouseButton Button)> _pendingEdits = [];
     private readonly float _zoomStep = 0.25f;
     private readonly float _maxZoom = 4f;
 
@@ -18,10 +26,10 @@ public partial class Game : Node2D
         var status = loading.GetNode<Label>("Status");
         var renderer = GetNode<WorldRenderer>("WorldRenderer");
         var lighting = GetNode<WorldLighting>("Background/Sky");
-        var inventory = GetNode<Inventory>("InventoryLayer/Inventory");
+        _inventory = GetNode<Inventory>("InventoryLayer/Inventory");
         var map = GetNode<WorldMap>("MapLayer/WorldMap");
         _player = GetNode<Player>("Player");
-        var playerVisual = _player.GetNode<PlayerVisual>("Visual");
+        _playerVisual = _player.GetNode<PlayerVisual>("Visual");
         var terrain = GetNode<TerrainCollision>("TerrainCollision");
         _camera = _player.GetNode<Camera2D>("Camera2D");
         try
@@ -30,11 +38,14 @@ public partial class Game : Node2D
             var atlases = LoadAtlasesAsync(tree);
             var appearance = LoadDefaultAppearanceAsync(tree);
             var clouds = LoadCloudsAsync(tree);
-            await Task.WhenAll(atlases, appearance, clouds);
+            var items = ItemResources.LoadAsync(path => LoadTextureAsync(tree, path));
+            await Task.WhenAll(atlases, appearance, clouds, items);
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
             var (sbg, bg, fg) = await atlases;
+            var itemResources = await items;
+            _playerVisual.SetHoldTextures(itemResources.ExtendedHand, itemResources.FlexedHand);
             _player.ApplyAppearance(await appearance);
             status.Text = "GAME_CREATING_WORLD";
             var world = await Task.Run(() => new World());
@@ -49,7 +60,7 @@ public partial class Game : Node2D
             _camera.LimitBottom = world.Height;
             _camera.ForceUpdateScroll();
             renderer.Initialize(world, sbg, bg, fg);
-            lighting.Initialize(world, renderer, playerVisual, await clouds);
+            lighting.Initialize(world, renderer, _playerVisual, await clouds);
 
             // Initialize 只请求重绘，等首帧绘制完成再移除遮挡。
             if (DisplayServer.GetName() != "headless")
@@ -59,7 +70,7 @@ public partial class Game : Node2D
                 _player.Initialize(world, terrain);
                 map.Initialize(world, _player);
                 _world = world;
-                inventory.Show();
+                _inventory.Initialize(_playerVisual.Equip, itemResources.CreateDefaultHotbar());
                 loading.Hide();
             }
         }
@@ -71,9 +82,91 @@ public partial class Game : Node2D
         }
     }
 
+    private void ResetWorldInput()
+    {
+        _pendingEdits.Clear();
+        _useHeld = false;
+        _pressedItem = null;
+        _pendingUsePosition = null;
+    }
+
+    public override void _Notification(int what)
+    {
+        // 地图暂停时可能收不到松键事件。保留当前动画，关图后需重新按下才能连用。
+        if (what == NotificationPaused || what == NotificationApplicationFocusOut)
+            ResetWorldInput();
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        // 即使在 UI 上松开也要停止连用，保留两次物理更新之间的短点击。
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false })
+            _useHeld = false;
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (_world == null)
+            return;
+
+        _inventory.ApplyPendingInput();
+        if (_inventory.IsDragging)
+        {
+            ResetWorldInput();
+            return;
+        }
+
+        // 同帧后续选格可能改变拖拽结果，等道具栏结算后再按点击顺序编辑。
+        foreach (var (cell, button) in _pendingEdits)
+        {
+            if (button == MouseButton.Left)
+                _world.AddLayer(cell.Y, cell.X, allowForeground: !_player.OverlapsCell(cell));
+            else
+                _world.RemoveLayer(cell.Y, cell.X);
+        }
+        _pendingEdits.Clear();
+
+        if (_pressedItem == null)
+            return;
+
+        // 即使最终槽位没变，点击时指向的也可能是同帧的另一个道具。
+        if (_pressedItem != _inventory.Equipped)
+        {
+            ResetWorldInput();
+            return;
+        }
+
+        // 首次使用取按下时的世界坐标，后续连用跟随鼠标，每个物理帧最多处理一次。
+        var target = _pendingUsePosition;
+        _pendingUsePosition = null;
+        if (target == null && _useHeld && GetViewport().GuiGetHoveredControl() == null)
+        {
+            var mouse = GetViewport().GetMousePosition();
+            if (GetViewportRect().HasPoint(mouse))
+                target = MakeCanvasPositionLocal(mouse);
+        }
+
+        if (!_useHeld)
+            _pressedItem = null;
+        if (target is not Vector2 point || !new Rect2(0, 0, _world.Width, _world.Height).HasPoint(point))
+            return;
+
+        _playerVisual.UseItem(_player.Velocity.X == 0 ? point.X - _player.Position.X : 0);
+    }
+
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (_world == null || @event is not InputEventKey { Keycode: Key.F10, Pressed: true, Echo: false })
+        if (_world == null || @event is not InputEventKey { Pressed: true, Echo: false } key)
+            return;
+
+        if (key.Keycode == Key.F7)
+        {
+            ResetWorldInput();
+            _editMode = !_editMode;
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (key.Keycode != Key.F10)
             return;
 
         // 固定时脱离玩家的变换，恢复跟随时回到玩家的局部原点。
@@ -104,13 +197,30 @@ public partial class Game : Node2D
         if (click.ButtonIndex is not (MouseButton.Left or MouseButton.Right))
             return;
 
-        var cell = (Vector2I)(MakeCanvasPositionLocal(click.Position) / _world.CellSize).Floor();
-        if (click.ButtonIndex == MouseButton.Left)
-            _world.AddLayer(cell.Y, cell.X, allowForeground: !_player.OverlapsCell(cell));
-        else
-            _world.RemoveLayer(cell.Y, cell.X);
-
         GetViewport().SetInputAsHandled();
+        var (item, dragging) = _inventory.PreviewInput();
+        if (dragging || !GetViewportRect().HasPoint(click.Position))
+            return;
+
+        var point = MakeCanvasPositionLocal(click.Position);
+        if (!_editMode)
+        {
+            if (click.ButtonIndex == MouseButton.Left)
+            {
+                if (item == null)
+                {
+                    ResetWorldInput();
+                    return;
+                }
+                _useHeld = true;
+                _pressedItem = item;
+                _pendingUsePosition = point;
+            }
+            return;
+        }
+
+        var cell = (Vector2I)(point / _world.CellSize).Floor();
+        _pendingEdits.Add((cell, click.ButtonIndex));
     }
 
     private static async Task<(Texture2D Sbg, Texture2D Bg, Texture2D Fg)> LoadAtlasesAsync(SceneTree tree)
