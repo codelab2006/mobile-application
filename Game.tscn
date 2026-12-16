@@ -2,7 +2,6 @@
 
 [ext_resource type="Script" path="res://Game.cs" id="GameScript"]
 [ext_resource type="Script" path="res://Inventory.cs" id="InventoryScript"]
-[ext_resource type="Texture2D" path="res://Assets/Inventory/inventory.png" id="InventoryIcon"]
 [ext_resource type="Script" path="res://WorldMap.cs" id="WorldMapScript"]
 [ext_resource type="Script" path="res://WorldRenderer.cs" id="WorldRendererScript"]
 [ext_resource type="Script" path="res://WorldLighting.cs" id="WorldLightingScript"]
@@ -48,6 +47,7 @@ mouse_filter = 2
 texture_filter = 1
 
 [node name="WorldRenderer" type="Node2D" parent="."]
+light_mask = 2
 texture_filter = 1
 script = ExtResource("WorldRendererScript")
 
@@ -69,7 +69,6 @@ script = ExtResource("InventoryScript")
 [node name="Toggle" type="TextureButton" parent="InventoryLayer/Inventory"]
 focus_mode = 0
 action_mode = 0
-texture_normal = ExtResource("InventoryIcon")
 
 [node name="DraggedItem" type="Sprite2D" parent="InventoryLayer/Inventory"]
 texture_filter = 1

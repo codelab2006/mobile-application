@@ -13,24 +13,28 @@ public partial class Player : CharacterBody2D
     private readonly float _maxSpeed = 800f;
 
     private PlayerVisual _visual = null!;
+    private TorchLight _torchLight = null!;
     private PlayerDust _dust = null!;
     private RectangleShape2D _shape = null!;
     private TerrainCollision _terrain = null!;
+    private WorldLighting _lighting = null!;
     private World _world = null!;
     private bool _arrowHeld;
 
     public override void _Ready()
     {
         _visual = GetNode<PlayerVisual>("Visual");
+        _torchLight = GetNode<TorchLight>("TorchLight");
         _dust = GetNode<PlayerDust>("Dust");
         _shape = (RectangleShape2D)GetNode<CollisionShape2D>("Collider").Shape;
         SetPhysicsProcess(false);
     }
 
-    public void Initialize(World world, TerrainCollision terrain, Texture2D dustTexture)
+    public void Initialize(World world, TerrainCollision terrain, WorldLighting lighting, Texture2D dustTexture)
     {
         _world = world;
         _terrain = terrain;
+        _lighting = lighting;
         _terrain.Initialize(world.CellSize);
         _dust.Initialize(dustTexture);
         SetPhysicsProcess(true);
@@ -39,6 +43,28 @@ public partial class Player : CharacterBody2D
     public void ApplyAppearance(PlayerAppearance appearance)
     {
         _visual.ApplyAppearance(appearance);
+    }
+
+    public void Equip(Item? item)
+    {
+        _visual.Equip(item);
+        _torchLight.SetLightSource(item as ILightSource);
+    }
+
+    public void UseItem(Vector2 target)
+    {
+        if (!_visual.CanUseItem)
+            return;
+
+        if (Velocity.X == 0 && target.X != Position.X)
+            _visual.FlipH = target.X < Position.X;
+        _visual.StartItemUse();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_world != null)
+            _torchLight.UpdateLight(_world, _visual.FlipH, _lighting);
     }
 
     public bool OverlapsCell(Vector2I cell)

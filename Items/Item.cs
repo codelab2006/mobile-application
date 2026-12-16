@@ -2,29 +2,43 @@ using Godot;
 
 namespace GameApplication;
 
-public sealed class Item(Texture2D icon, float scale, ItemPose idle, ItemPose run, ItemPose swing)
+public abstract class Item
 {
-    public Texture2D Icon { get; } = icon;
-    public float Scale { get; } = scale;
-    public ItemPose Idle { get; } = idle;
-    public ItemPose Run { get; } = run;
-    public ItemPose Swing { get; } = swing;
+    public virtual ItemUseAction? UseAction => null;
+    public SpriteFrames Frames { get; }
+    public Texture2D Icon { get; }
+    public float Scale { get; }
+    public HoldPose Idle { get; }
+    public HoldPose? Run { get; }
+    public bool VisibleInAir { get; }
 
-    public static Item CreateIronBlade(Texture2D atlas)
+    protected Item(SpriteFrames frames, HoldPose idle, HoldPose? run = null, float scale = 1,
+        bool visibleInAir = false, Texture2D? icon = null)
     {
-        return new Item(GetIronIcon(atlas), 1.4f, new ItemPose(10, 4, 20), new ItemPose(6, -8, -10),
-            new ItemPose(12, 20, 100));
+        Frames = frames;
+        Icon = icon ?? frames.GetFrameTexture("default", 0);
+        Idle = idle;
+        Run = run;
+        Scale = scale;
+        VisibleInAir = visibleInAir;
     }
 
-    public static Item CreateIronAxe(Texture2D atlas)
+    // 图集按行区分外观，按列播放动画。背包默认使用第一帧。
+    protected static SpriteFrames CreateFrames(Texture2D atlas, int row = 0, int count = 1)
     {
-        return new Item(GetIronIcon(atlas), 1f, new ItemPose(3, 6, 20), new ItemPose(3, -2, -10),
-            new ItemPose(8, 18, 100));
+        var frames = new SpriteFrames();
+        for (int column = 0; column < count; column++)
+            frames.AddFrame("default", CreateFrame(atlas, row, column));
+        return frames;
     }
 
-    private static AtlasTexture GetIronIcon(Texture2D atlas)
+    protected static AtlasTexture CreateFrame(Texture2D atlas, int row, int column = 0)
     {
-        return new AtlasTexture { Atlas = atlas, Region = new Rect2(0, 0, 32, 32) };
+        return new AtlasTexture
+        {
+            Atlas = atlas,
+            Region = new Rect2(column * 32, row * 32, 32, 32)
+        };
     }
 }
 
@@ -32,4 +46,17 @@ public readonly struct ItemPose(float x, float y, float rotationDegrees)
 {
     public Vector2 Position { get; } = new(x, y);
     public float RotationDegrees { get; } = rotationDegrees;
+}
+
+public readonly struct HoldPose(Texture2D hand, Vector2 handPosition, ItemPose item,
+    float handRotationDegrees = 0, Vector2 handOffset = default)
+{
+    public Texture2D Hand { get; } = hand;
+    public Vector2 HandPosition { get; } = handPosition;
+    public float HandRotationDegrees { get; } = handRotationDegrees;
+    public Vector2 HandOffset { get; } = handOffset;
+    public ItemPose Item { get; } = item;
+
+    public static HoldPose Extended(Texture2D hand, ItemPose item) => new(hand, new Vector2(-7, 4), item);
+    public static HoldPose Flexed(Texture2D hand, ItemPose item) => new(hand, new Vector2(-7, 1), item);
 }

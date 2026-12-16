@@ -15,6 +15,7 @@ public partial class Inventory : Control
         Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0
     ];
 
+    private TextureButton _toggle = null!;
     private Texture2D _slot = null!;
     private InventorySlots _slots = null!;
     private Sprite2D _draggedItem = null!;
@@ -33,20 +34,27 @@ public partial class Inventory : Control
     {
         _slots = new InventorySlots(_rows, _numberKeys.Length);
         _draggedItem = GetNode<Sprite2D>("DraggedItem");
-        _slot = GD.Load<Texture2D>("res://Assets/Inventory/slot.png");
-        var toggle = GetNode<TextureButton>("Toggle");
-        toggle.Position = new Vector2(_numberKeys.Length * _cellSize + 10, 0);
-        toggle.Pressed += Toggle;
+        _toggle = GetNode<TextureButton>("Toggle");
+        _toggle.Position = new Vector2(_numberKeys.Length * _cellSize + 10, 0);
+        _toggle.Pressed += Toggle;
         GetViewport().SizeChanged += RefreshView;
         UpdateSize();
     }
 
-    public void Initialize(Action<Item?> equip, params Item?[] hotbar)
+    public void Initialize(Action<Item?> equip, Item?[][] rows, Texture2D slot, Texture2D icon)
     {
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(hotbar.Length, _numberKeys.Length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows.Length, _rows);
+        foreach (var row in rows)
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(row.Length, _numberKeys.Length);
+
+        _slot = slot;
+        _toggle.TextureNormal = icon;
         _slots.EquipmentChanged += equip;
-        for (int column = 0; column < hotbar.Length; column++)
-            _slots.SetItem(0, column, hotbar[column]);
+        for (int row = 0; row < rows.Length; row++)
+        {
+            for (int column = 0; column < rows[row].Length; column++)
+                _slots.SetItem(row, column, rows[row][column]);
+        }
         Show();
     }
 

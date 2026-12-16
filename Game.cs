@@ -11,7 +11,6 @@ public partial class Game : Node2D
     private Player _player = null!;
     private Camera2D _camera = null!;
     private Inventory _inventory = null!;
-    private PlayerVisual _playerVisual = null!;
     private bool _useHeld;
     private Item? _pressedItem;
     private Vector2? _pendingUsePosition;
@@ -29,25 +28,16 @@ public partial class Game : Node2D
         _inventory = GetNode<Inventory>("InventoryLayer/Inventory");
         var map = GetNode<WorldMap>("MapLayer/WorldMap");
         _player = GetNode<Player>("Player");
-        _playerVisual = _player.GetNode<PlayerVisual>("Visual");
         var terrain = GetNode<TerrainCollision>("TerrainCollision");
         _camera = _player.GetNode<Camera2D>("Camera2D");
         try
         {
-            var tree = GetTree();
-            var atlases = LoadAtlasesAsync(tree);
-            var appearance = LoadDefaultAppearanceAsync(tree);
-            var clouds = LoadCloudsAsync(tree);
-            var items = ItemResources.LoadAsync(path => LoadTextureAsync(tree, path));
-            var dust = LoadTextureAsync(tree, "res://Assets/Effects/dust-puff.png");
-            await Task.WhenAll(atlases, appearance, clouds, items, dust);
+            var resources = await GameResources.LoadAsync(GetTree());
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
-            var (sbg, bg, fg) = await atlases;
-            var itemResources = await items;
-            _playerVisual.SetHoldTextures(itemResources.ExtendedHand, itemResources.FlexedHand);
-            _player.ApplyAppearance(await appearance);
+            var (sbg, bg, fg) = resources.Atlases;
+            _player.ApplyAppearance(resources.Appearance);
             status.Text = "GAME_CREATING_WORLD";
             var world = await Task.Run(() => new World());
             if (!IsInstanceValid(this) || !IsInsideTree())
@@ -61,17 +51,18 @@ public partial class Game : Node2D
             _camera.LimitBottom = world.Height;
             _camera.ForceUpdateScroll();
             renderer.Initialize(world, sbg, bg, fg);
-            lighting.Initialize(world, renderer, _player, await clouds);
+            lighting.Initialize(world, renderer, _player, resources.Clouds);
 
             // Initialize 只请求重绘，等首帧绘制完成再移除遮挡。
             if (DisplayServer.GetName() != "headless")
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (IsInstanceValid(loading) && loading.IsInsideTree())
             {
-                _player.Initialize(world, terrain, await dust);
+                _player.Initialize(world, terrain, lighting, resources.Dust);
                 map.Initialize(world, _player);
+                _inventory.Initialize(_player.Equip, resources.Items.CreateDefaultInventory(),
+                    resources.Slot, resources.InventoryIcon);
                 _world = world;
-                _inventory.Initialize(_playerVisual.Equip, itemResources.CreateDefaultHotbar());
                 loading.Hide();
             }
         }
@@ -152,7 +143,7 @@ public partial class Game : Node2D
         if (target is not Vector2 point || !new Rect2(0, 0, _world.Width, _world.Height).HasPoint(point))
             return;
 
-        _playerVisual.UseItem(_player.Velocity.X == 0 ? point.X - _player.Position.X : 0);
+        _player.UseItem(point);
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -213,7 +204,7 @@ public partial class Game : Node2D
                     ResetWorldInput();
                     return;
                 }
-                _useHeld = true;
+                _useHeld = item.UseAction?.RepeatWhileHeld == true;
                 _pressedItem = item;
                 _pendingUsePosition = point;
             }
@@ -222,56 +213,5 @@ public partial class Game : Node2D
 
         var cell = (Vector2I)(point / _world.CellSize).Floor();
         _pendingEdits.Add((cell, click.ButtonIndex));
-    }
-
-    private static async Task<(Texture2D Sbg, Texture2D Bg, Texture2D Fg)> LoadAtlasesAsync(SceneTree tree)
-    {
-        var sbg = LoadTextureAsync(tree, "res://Assets/Terrain/world-sbg-units.png");
-        var bg = LoadTextureAsync(tree, "res://Assets/Terrain/world-bg-units.png");
-        var fg = LoadTextureAsync(tree, "res://Assets/Terrain/world-fg-units.png");
-        await Task.WhenAll(sbg, bg, fg);
-        return (await sbg, await bg, await fg);
-    }
-
-    private static Task<CloudLayer[]> LoadCloudsAsync(SceneTree tree)
-    {
-        async Task<CloudLayer> LoadLayerAsync(string name, float scale, float minSpeed, float maxSpeed)
-        {
-            var atlas = await LoadTextureAsync(tree, $"res://Assets/Background/Clouds/clouds-{name}.png");
-            return new CloudLayer(name, atlas, scale, minSpeed, maxSpeed);
-        }
-
-        // WhenAll 的结果保持传入顺序，按从远到近的顺序绘制。
-        return Task.WhenAll(
-            LoadLayerAsync("farthest", 1.5f, 3, 9),
-            LoadLayerAsync("far", 2f, 3, 9),
-            LoadLayerAsync("middle", 2.5f, 3, 9),
-            LoadLayerAsync("near", 3f, 4, 10),
-            LoadLayerAsync("nearest", 3.5f, 5, 12));
-    }
-
-    private static async Task<PlayerAppearance> LoadDefaultAppearanceAsync(SceneTree tree)
-    {
-        var head = LoadTextureAsync(tree, "res://Assets/Player/player-head.png");
-        var body = LoadTextureAsync(tree, "res://Assets/Player/player-body.png");
-        var hand = LoadTextureAsync(tree, "res://Assets/Player/player-hand.png");
-        var runHand = LoadTextureAsync(tree, "res://Assets/Player/player-walk-hand.png");
-        var leg = LoadTextureAsync(tree, "res://Assets/Player/player-leg.png");
-        await Task.WhenAll(head, body, hand, runHand, leg);
-        return new PlayerAppearance(await head, await body, await hand, await runHand, await leg);
-    }
-
-    private static async Task<Texture2D> LoadTextureAsync(SceneTree tree, string path)
-    {
-        var error = ResourceLoader.LoadThreadedRequest(path, nameof(Texture2D));
-        if (error != Error.Ok)
-            throw new InvalidOperationException($"Failed to request {path} ({error})");
-
-        while (ResourceLoader.LoadThreadedGetStatus(path) == ResourceLoader.ThreadLoadStatus.InProgress)
-            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-
-        // 请求结束后取回结果，失败时也释放引擎持有的加载任务。
-        return ResourceLoader.LoadThreadedGet(path) as Texture2D
-            ?? throw new InvalidOperationException($"Failed to load {path}");
     }
 }

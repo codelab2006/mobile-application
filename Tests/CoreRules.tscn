@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Tests/CoreRules.cs" id="CoreRulesScript"]
+
+[node name="CoreRules" type="Node"]
+script = ExtResource("CoreRulesScript")

@@ -67,22 +67,17 @@ public partial class PlayerVisual : Sprite2D
     // 奇数尺寸向下取整，避免未旋转的部件落在半像素上。
     private static Vector2 GetCenter(Texture2D texture) => (texture.GetSize() / 2).Floor();
 
-    public void SetHoldTextures(Texture2D extended, Texture2D flexed)
-    {
-        _equipment.SetHoldTextures(extended, flexed);
-    }
-
     public void Equip(Item? item)
     {
         _equipment.Equip(item);
         ApplyPose(_pose, _frame);
     }
 
-    public void UseItem(float direction)
+    public bool CanUseItem => _equipment.CanUseItem;
+
+    public void StartItemUse()
     {
-        if (direction != 0)
-            FlipH = direction < 0;
-        if (_equipment.StartSwing())
+        if (_equipment.StartItemUse())
             ApplyPose(_pose, _frame);
     }
 

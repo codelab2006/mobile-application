@@ -9,6 +9,7 @@ public partial class WorldLighting : ColorRect
     private readonly AmbientLightMap _lightMap = new();
     private readonly ShaderMaterial _ambient = new();
     private readonly ShaderMaterial _sky = new();
+    private ImageTexture? _torchMask;
     private World? _world;
     private Node2D _clouds = null!;
     private CloudLayer[] _cloudLayers = [];
@@ -49,6 +50,22 @@ public partial class WorldLighting : ColorRect
         terrain.Material = player.Material = _ambient;
         UpdateLighting(world, 0);
         _world = world;
+    }
+
+    public void UpdateTorchMask(Image image, Vector2I origin, int cellSize)
+    {
+        if (_torchMask == null)
+        {
+            _torchMask = ImageTexture.CreateFromImage(image);
+            _ambient.SetShaderParameter("torch_mask", _torchMask);
+        }
+        else if (_torchMask.GetSize() != image.GetSize())
+            _torchMask.SetImage(image);
+        else
+            _torchMask.Update(image);
+
+        var size = image.GetSize() * cellSize;
+        _ambient.SetShaderParameter("torch_rect", new Vector4(origin.X, origin.Y, size.X, size.Y));
     }
 
     public override void _Process(double delta)

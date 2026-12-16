@@ -8,7 +8,7 @@ namespace GameApplication;
 public sealed class MapTerrain
 {
     private readonly int _chunkSize = 120;
-    private readonly int _radius = 24;
+    private readonly int _radius = 7;
     private readonly int _uploadsPerFrame = 4;
     private readonly World _world;
     private readonly Chunk?[,] _chunks;
