@@ -6,83 +6,103 @@ namespace GameApplication;
 
 public partial class Game : Node2D
 {
+    private LoadingScreen _loading = null!;
     private WorldInput _input = null!;
     private Inventory _inventory = null!;
+
+    public GamePause Pause { get; private set; } = null!;
 
     public override async void _Ready()
     {
         ProcessMode = ProcessModeEnum.Disabled;
         SetPhysicsProcess(false);
-        Label? status = null;
+        Pause = new GamePause(GetTree());
         try
         {
-            var loading = GetNodeOrNull<CanvasLayer>("Loading")
-                ?? throw new InvalidOperationException("Missing Loading");
-            status = loading.GetNodeOrNull<Label>("Status")
-                ?? throw new InvalidOperationException("Missing Loading/Status");
-            var player = GetNodeOrNull<Player>("Player")
-                ?? throw new InvalidOperationException("Failed to load res://Scenes/Player.tscn");
-            var renderer = GetNodeOrNull<WorldRenderer>("WorldRenderer")
-                ?? throw new InvalidOperationException("Missing WorldRenderer");
-            var lighting = GetNodeOrNull<WorldLighting>("Background")
-                ?? throw new InvalidOperationException("Missing Background");
-            _input = GetNodeOrNull<WorldInput>("WorldInput")
-                ?? throw new InvalidOperationException("Missing WorldInput");
-            _inventory = GetNodeOrNull<Inventory>("InventoryLayer/Inventory")
-                ?? throw new InvalidOperationException("Missing InventoryLayer/Inventory");
-            var map = GetNodeOrNull<WorldMap>("MapLayer/WorldMap")
-                ?? throw new InvalidOperationException("Missing MapLayer/WorldMap");
-            var torch = player.GetNodeOrNull<TorchLight>("TorchLight")
-                ?? throw new InvalidOperationException("Missing TorchLight");
-            var terrain = GetNodeOrNull<TerrainCollision>("TerrainCollision")
-                ?? throw new InvalidOperationException("Missing TerrainCollision");
-            var camera = player.GetNodeOrNull<WorldCamera>("Camera2D")
-                ?? throw new InvalidOperationException("Missing Camera2D");
+            _loading = Require<LoadingScreen>("Loading");
+            _loading.Validate();
+            var nodes = new GameplayNodes(this);
+            _input = Require<WorldInput>("WorldInput");
+            _inventory = Require<Inventory>("InventoryLayer/Inventory");
             var resources = await GameResources.LoadAsync(GetTree());
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
-            status.Text = "GAME_CREATING_WORLD";
+            _loading.ShowWorldCreation();
             var world = await Task.Run(() => new World());
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
-            player.Position = new Vector2(world.Width / 2f, world.HorizonY - 5 * world.CellSize);
-            camera.Initialize(world);
-            renderer.Initialize(world, resources.Atlases);
-            lighting.Initialize(world, renderer, player, resources.Clouds);
-
-            torch.MaskChanged += lighting.UpdateTorchMask;
-            player.Initialize(world, terrain, resources.Dust);
-            player.ApplyAppearance(resources.Appearance);
-            map.Initialize(world, player);
-            _inventory.Initialize(player.Equip, DefaultInventory.Create(new ItemFactory(resources.Items)),
-                resources.Slot, resources.InventoryIcon);
-            _input.Initialize(world, player, _inventory);
-
+            InitializeGameplay(nodes, world, resources);
             // Initialize 只请求重绘，等首帧绘制完成再移除遮挡。
             if (DisplayServer.GetName() != "headless")
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            if (IsInstanceValid(loading) && loading.IsInsideTree())
-                StartGameplay(map, player, loading);
+            if (IsInstanceValid(this) && IsInsideTree())
+                StartGameplay(nodes);
         }
         catch (Exception exception)
         {
             GD.PushError($"Failed to initialize the game. {exception}");
-            if (status != null && IsInstanceValid(status))
-                status.Text = "GAME_LOAD_FAILED";
+            if (IsInstanceValid(this) && IsInsideTree())
+                ShowLoadFailure();
         }
     }
 
-    private void StartGameplay(WorldMap map, Player player, CanvasLayer loading)
+    public override void _ExitTree()
+    {
+        Pause?.Dispose();
+    }
+
+    private T Require<T>(string path) where T : Node =>
+        GetNodeOrNull<T>(path) ?? throw new InvalidOperationException($"Missing {path}");
+
+    private sealed class GameplayNodes(Game game)
+    {
+        public Player Player { get; } = game.GetNodeOrNull<Player>("Player")
+            ?? throw new InvalidOperationException("Failed to load res://Scenes/Player.tscn");
+        public WorldRenderer Renderer { get; } = game.Require<WorldRenderer>("WorldRenderer");
+        public WorldLighting Lighting { get; } = game.Require<WorldLighting>("Background");
+        public WorldMap Map { get; } = game.Require<WorldMap>("MapLayer/WorldMap");
+        public TorchLight Torch { get; } = game.Require<TorchLight>("Player/TorchLight");
+        public TerrainCollision Terrain { get; } = game.Require<TerrainCollision>("TerrainCollision");
+        public WorldCamera Camera { get; } = game.Require<WorldCamera>("Player/Camera2D");
+    }
+
+    private void InitializeGameplay(GameplayNodes nodes, World world, GameResources resources)
+    {
+        nodes.Player.Position = new Vector2(world.Width / 2f, world.HorizonY - 5 * world.CellSize);
+        nodes.Camera.Initialize(world);
+        nodes.Renderer.Initialize(world, resources.Atlases);
+        nodes.Lighting.Initialize(world, nodes.Renderer, nodes.Player, resources.Clouds);
+
+        nodes.Torch.MaskChanged += nodes.Lighting.UpdateTorchMask;
+        nodes.Player.Initialize(world, nodes.Terrain, resources.Dust);
+        nodes.Player.ApplyAppearance(resources.Appearance);
+        nodes.Map.Initialize(world, nodes.Player, Pause);
+        _inventory.Initialize(nodes.Player.Equip, DefaultInventory.Create(new ItemFactory(resources.Items)),
+            resources.Slot, resources.InventoryIcon);
+        _input.Initialize(world, nodes.Player, _inventory);
+    }
+
+    private void ShowLoadFailure()
+    {
+        if (!IsInstanceValid(_loading))
+        {
+            _loading = new LoadingScreen { Name = "Loading", Layer = 4 };
+            AddChild(_loading);
+        }
+        _loading.ShowFailure();
+    }
+
+    private void StartGameplay(GameplayNodes nodes)
     {
         // 地图只有在初始化成功后才可独立于世界暂停状态接收输入。
-        map.ProcessMode = ProcessModeEnum.Always;
-        player.SetPhysicsProcess(true);
+        nodes.Map.ProcessMode = ProcessModeEnum.Always;
+        nodes.Player.SetPhysicsProcess(true);
         ProcessMode = ProcessModeEnum.Pausable;
         _inventory.Show();
         SetPhysicsProcess(true);
-        loading.Hide();
+        _loading.Hide();
     }
 
     public override void _PhysicsProcess(double delta)

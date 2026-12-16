@@ -9,36 +9,28 @@ public partial class Inventory : Control
     private readonly int _cellSize = 40;
     private readonly float _selectedScale = 1.12f;
     private readonly Color _background = new(0.07f, 0.1f, 0.16f, 0.65f);
-    private readonly Key[] _numberKeys =
-    [
-        Key.Key1, Key.Key2, Key.Key3, Key.Key4, Key.Key5,
-        Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0
-    ];
+    private readonly InventoryInput _input = new();
 
     private TextureButton _toggle = null!;
     private Texture2D _slot = null!;
     private InventorySlots _slots = null!;
     private Sprite2D _draggedItem = null!;
     private bool _expanded;
-    private int _rightmostKey = -1;
-    private double _wheelSteps;
 
     public bool IsDragging => _slots.Dragged != null;
-    private int TargetColumn => Mathf.PosMod((_rightmostKey >= 0 ? _rightmostKey : _slots.Selected)
-        + (int)(Math.Truncate(_wheelSteps) % _numberKeys.Length), _numberKeys.Length);
     public Item? Equipped => _slots.Equipped;
 
-    public (Item? Equipped, bool IsDragging) PreviewInput() => _slots.Preview(TargetColumn);
+    public (Item? Equipped, bool IsDragging) PreviewInput() => _input.Preview(_slots);
 
     public override void _Ready()
     {
-        _slots = new InventorySlots(_rows, _numberKeys.Length);
+        _slots = new InventorySlots(_rows, _input.Columns);
         _draggedItem = GetNodeOrNull<Sprite2D>("DraggedItem");
         _toggle = GetNodeOrNull<TextureButton>("Toggle");
         if (_toggle == null || _draggedItem == null)
             return;
 
-        _toggle.Position = new Vector2(_numberKeys.Length * _cellSize + 10, 0);
+        _toggle.Position = new Vector2(_input.Columns * _cellSize + 10, 0);
         _toggle.Pressed += Toggle;
         GetViewport().SizeChanged += RefreshView;
         UpdateSize();
@@ -50,7 +42,7 @@ public partial class Inventory : Control
             throw new InvalidOperationException("Missing Inventory/Toggle or Inventory/DraggedItem");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows.Length, _rows);
         foreach (var row in rows)
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(row.Length, _numberKeys.Length);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(row.Length, _input.Columns);
 
         _slot = slot;
         _toggle.TextureNormal = icon;
@@ -70,10 +62,7 @@ public partial class Inventory : Control
     public override void _Notification(int what)
     {
         if (what == NotificationPaused || what == NotificationApplicationFocusOut)
-        {
-            ResetSelectionInput();
-            _slots?.ClearClicks();
-        }
+            _input.Reset(_slots);
         if (what == NotificationUnpaused && IsNodeReady() && IsVisibleInTree())
             RefreshView();
     }
@@ -96,7 +85,7 @@ public partial class Inventory : Control
 
     private void UpdateSize()
     {
-        Size = new Vector2(_numberKeys.Length, _expanded ? _rows : 1) * _cellSize;
+        Size = new Vector2(_input.Columns, _expanded ? _rows : 1) * _cellSize;
     }
 
     public override void _Input(InputEvent @event)
@@ -107,17 +96,8 @@ public partial class Inventory : Control
         if ((IsDragging || _slots.HasClicks) && @event is InputEventMouseMotion motion)
             _draggedItem.Position = MakeCanvasPositionLocal(motion.Position);
 
-        // 普通滚轮在整个视口内切换快捷格，Ctrl + 滚轮保留给世界相机。
-        if (@event is InputEventMouseButton { Pressed: true, CtrlPressed: false } wheel &&
-            wheel.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
-        {
-            _wheelSteps -= WheelInput.Steps(wheel);
-            // 例如 0.9f + 0.1f 在双精度累计后可能略小于一格。
-            double nearest = Math.Round(_wheelSteps);
-            if (Math.Abs(_wheelSteps - nearest) < 1e-6)
-                _wheelSteps = nearest;
+        if (@event is InputEventMouseButton wheel && _input.QueueWheel(wheel))
             GetViewport().SetInputAsHandled();
-        }
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -128,34 +108,17 @@ public partial class Inventory : Control
         var code = key.PhysicalKeycode != Key.None ? key.PhysicalKeycode : key.Keycode;
         if (code is Key.Quoteleft or Key.Asciitilde)
             Toggle();
-        else
-        {
-            int index = Array.IndexOf(_numberKeys, code);
-            if (index < 0)
-                return;
+        else if (!_input.QueueNumber(code))
+            return;
 
-            // 同帧多个数字键按快捷栏从左到右的顺序取最右格，0 对应最后一格。
-            _rightmostKey = Math.Max(_rightmostKey, index);
-        }
         GetViewport().SetInputAsHandled();
-    }
-
-    private void ResetSelectionInput()
-    {
-        _rightmostKey = -1;
-        _wheelSteps = 0;
     }
 
     public void ApplyPendingInput()
     {
-        if (_rightmostKey < 0 && Math.Abs(_wheelSteps) < 1 && !_slots.HasClicks)
+        if (!_input.Apply(_slots))
             return;
 
-        // 先选数字键对应格，再累计滚轮位移，最后按点击顺序处理槽位。
-        int column = TargetColumn;
-        _rightmostKey = -1;
-        _wheelSteps %= 1;
-        _slots.ApplyInput(column);
         _draggedItem.Texture = _slots.Dragged?.Icon;
         QueueRedraw();
     }
@@ -196,7 +159,7 @@ public partial class Inventory : Control
         int rows = _expanded ? _rows : 1;
         for (int row = 0; row < rows; row++)
         {
-            for (int column = 0; column < _numberKeys.Length; column++)
+            for (int column = 0; column < _input.Columns; column++)
             {
                 var rect = GetSlotRect(column, row, scale);
                 if (_slots[row, column] is Item item)

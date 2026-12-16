@@ -1,3 +1,4 @@
+using System;
 using Godot;
 
 namespace GameApplication;
@@ -5,6 +6,8 @@ namespace GameApplication;
 public partial class WorldMap : Control
 {
     private readonly Color _background = Color.FromHtml("11161d");
+    private GamePause _pause = null!;
+    private IDisposable? _pauseRequest;
     private World? _world;
     private Player _player = null!;
     private MapTerrain _terrain = null!;
@@ -20,8 +23,9 @@ public partial class WorldMap : Control
         GetWindow().FocusExited += ResetDrag;
     }
 
-    public void Initialize(World world, Player player)
+    public void Initialize(World world, Player player, GamePause pause)
     {
+        _pause = pause;
         _world = world;
         _player = player;
         _view = new MapView(new Vector2(world.Columns, world.Rows), Size);
@@ -35,13 +39,18 @@ public partial class WorldMap : Control
         GetWindow().FocusExited -= ResetDrag;
         if (_world != null)
             _world.CellChanged -= _terrain.RefreshCell;
-        if (Visible)
-            GetTree().Paused = false;
+        ReleasePause();
+    }
+
+    private void ReleasePause()
+    {
+        _pauseRequest?.Dispose();
+        _pauseRequest = null;
     }
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_world != null && !GetTree().Paused)
+        if (_world != null && !_pause.IsPaused)
             Reveal(_world);
     }
 
@@ -52,7 +61,7 @@ public partial class WorldMap : Control
 
     public override void _Input(InputEvent @event)
     {
-        if (_world == null || (!Visible && GetTree().Paused))
+        if (_world == null || (!Visible && _pause.IsPaused))
             return;
 
         if (@event is InputEventKey { Pressed: true, Echo: false } key &&
@@ -62,7 +71,7 @@ public partial class WorldMap : Control
                 _closing = true;
             else
             {
-                GetTree().Paused = true;
+                _pauseRequest = _pause.Request();
                 Show();
                 QueueRedraw();
             }
@@ -111,7 +120,7 @@ public partial class WorldMap : Control
             Hide();
             ResetDrag();
             _closing = false;
-            GetTree().Paused = false;
+            ReleasePause();
             return;
         }
 

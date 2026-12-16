@@ -53,7 +53,7 @@ public partial class CoreRules
         if (DisplayServer.GetName() == "headless")
             return;
 
-        var world = new World();
+        var world = new World(new WorldSettings(2, 2, 16));
         for (int click = 0; click < 4; click++)
             world.AdvanceEdit(0, 0, true);
         var viewport = new SubViewport { Size = new Vector2I(16, 16), RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
@@ -111,6 +111,11 @@ public partial class CoreRules
         int width = TorchMask.WidthForRadius(10);
         for (int depth = 1; depth <= 6; depth++)
             Check(pixels[source + depth * width] == Mathf.Max(0, 255 - 43 * depth), $"Wall depth {depth}");
+
+        // 光心所在实体格不消耗穿墙次数，从进入下一格开始计数。
+        pixels = mask.Build(world, center + Vector2I.Down, 10);
+        Check(pixels[source] == 255 && pixels[source + width * 5] == 40 &&
+            pixels[source + width * 6] == 0, "Solid source cell is exempt");
 
         // 五层封闭实体后掏空一格，亮度保持在第五层的数值。
         world.RemoveLayer(center.Y + 6, center.X);

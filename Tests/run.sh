@@ -88,6 +88,9 @@ check_scene_dependency Scenes/Player.tscn '/^texture = SubResource("TorchGlow")/
 check_scene_dependency Scenes/Player.tscn '/^shape = /d' Collider
 check_scene_dependency Scenes/Player.tscn 's/RectangleShape2D/CircleShape2D/; /^size = Vector2(23, 53)/d' Collider
 check_scene_dependency Scenes/Player.tscn 's/name="Hand"/name="MissingHand"/' Hand
+check_scene_dependency Scenes/Game.tscn '/^\[node name="Loading"/,$d' 'Missing Loading'
+check_scene_dependency Scenes/Game.tscn '/^\[node name="Status"/,$d' 'Loading/Status'
+check_scene_dependency Scenes/Game.tscn '/^\[node name="Background".*parent="Loading"/,/^$/d' 'Loading/Background'
 check_scene_dependency Scenes/Game.tscn 's/name="Toggle"/name="MissingToggle"/' Toggle
 
 check_scene_dependency Scenes/Game.tscn 's/name="WorldInput"/name="MissingInput"/' WorldInput

@@ -29,6 +29,36 @@ public partial class CoreRules
         public override ItemUseAction UseAction { get; } = action;
     }
 
+    private async Task TestPause(Game game)
+    {
+        var map = game.GetNode<WorldMap>("MapLayer/WorldMap");
+        Press(Key.M);
+        Check(map.Visible && GetTree().Paused, "Map requests pause");
+        using (game.Pause.Request())
+        {
+            Press(Key.Escape);
+            await Tick(2);
+            Check(!map.Visible && GetTree().Paused, "Closing map preserves another pause");
+            Press(Key.M);
+            Check(!map.Visible, "Paused gameplay cannot open the map");
+        }
+        Check(!GetTree().Paused, "Final request resumes gameplay");
+
+        Press(Key.M);
+        var other = game.Pause.Request();
+        other.Dispose();
+        other.Dispose();
+        Check(GetTree().Paused, "Repeated release preserves map pause");
+        map.QueueFree();
+        await Tick(2);
+        Check(!GetTree().Paused, "Removing an open map releases pause");
+
+        GetTree().Paused = true;
+        game.Pause.Request().Dispose();
+        Check(GetTree().Paused, "Preserve pre-existing pause");
+        GetTree().Paused = false;
+    }
+
     private async Task TestInput(Game game, Inventory inventory)
     {
         var player = game.GetNode<Player>("Player");

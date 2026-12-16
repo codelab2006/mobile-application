@@ -54,7 +54,8 @@ public partial class CoreRules : Node
 
             if (expectFailure)
             {
-                Check(loading.Visible && status.Text == "GAME_LOAD_FAILED", "Missing resource must keep failure overlay");
+                Check(loading.Visible && status.IsVisibleInTree() && status.Text == "GAME_LOAD_FAILED" &&
+                    loading.GetNode<ColorRect>("Background").IsVisibleInTree(), "Missing resource must keep failure overlay");
                 Press(Key.F10);
                 Press(Key.M);
                 Mouse(MouseButton.WheelUp, new Vector2(800, 450), 2, true);
@@ -78,9 +79,13 @@ public partial class CoreRules : Node
                 TestPlayback(game.GetNode<Player>("Player"));
                 await TestGame(game, inventory);
                 await TestInput(game, inventory);
-                _viewport.QueueFree();
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                await Tick(1);
+                await TestPause(game);
+                using (game.Pause.Request())
+                {
+                    _viewport.QueueFree();
+                    await Tick(2);
+                    Check(!GetTree().Paused, "Game exit releases outstanding pauses");
+                }
                 await TestPhysics();
             }
             GD.Print("Core rules passed");
@@ -139,6 +144,12 @@ public partial class CoreRules : Node
     private static void TestWorld()
     {
         var world = new World();
+        Check(world.Rows == 1200 && world.Columns == 4200 && world.CellSize == 16 &&
+            world.HorizonRow == 600 && world.Revision == 0, "Default world settings");
+        var small = new World(new WorldSettings(7, 9, 8, horizonRow: 2));
+        Check(small.Width == 72 && small.Height == 56 && small.HorizonY == 16 && small.Revision == 0 &&
+            !small.HasTerrain(1, 8) && small[2, 0].SBG == UnitSBG.Black && small[2, 0].BG == UnitBG.Dirt &&
+            small[6, 8].FG == UnitFG.Dirt, "Custom world dimensions and ground");
         TestTerrain(world);
         TestTorchMask(world);
         int revision = world.Revision;

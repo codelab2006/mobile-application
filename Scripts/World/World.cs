@@ -4,31 +4,28 @@ namespace GameApplication;
 
 public sealed class World
 {
-    private readonly WorldUnit[,] _units = new WorldUnit[1200, 4200];
+    private readonly WorldUnit[,] _units;
 
     public event Action<int, int>? CellChanged;
 
     public int Revision { get; private set; }
     public int Rows => _units.GetLength(0);
     public int Columns => _units.GetLength(1);
-    public int HorizonRow => Rows / 2;
-
-    public int CellSize { get; } = 16;
+    public int HorizonRow { get; }
+    public int CellSize { get; }
     public int Width => Columns * CellSize;
     public int Height => Rows * CellSize;
     public int HorizonY => HorizonRow * CellSize;
 
     public WorldUnit this[int row, int column] => _units[row, column];
 
-    public World()
+    public World() : this(WorldSettings.Default) { }
+
+    public World(WorldSettings settings)
     {
-        // 地表以上保留数组默认值，三层均为 None。
-        var ground = new WorldUnit(UnitSBG.Black, UnitBG.Dirt, UnitFG.Dirt);
-        for (int row = HorizonRow; row < Rows; row++)
-        {
-            for (int column = 0; column < Columns; column++)
-                _units[row, column] = ground;
-        }
+        _units = WorldGenerator.Generate(settings);
+        HorizonRow = settings.HorizonRow;
+        CellSize = settings.CellSize;
     }
 
     public bool HasTerrain(int row, int column)

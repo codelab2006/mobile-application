@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://Scripts/Input/WorldInput.cs" id="WorldInputScript"]
 [ext_resource type="Script" path="res://Scripts/App/Game.cs" id="GameScript"]
+[ext_resource type="Script" path="res://Scripts/App/LoadingScreen.cs" id="LoadingScreenScript"]
 [ext_resource type="Script" path="res://Scripts/Inventory/Inventory.cs" id="InventoryScript"]
 [ext_resource type="Script" path="res://Scripts/Map/WorldMap.cs" id="WorldMapScript"]
 [ext_resource type="Script" path="res://Scripts/World/WorldRenderer.cs" id="WorldRendererScript"]
@@ -85,6 +86,7 @@ script = ExtResource("WorldMapScript")
 
 [node name="Loading" type="CanvasLayer" parent="."]
 layer = 4
+script = ExtResource("LoadingScreenScript")
 
 [node name="Background" type="ColorRect" parent="Loading"]
 anchors_preset = 15

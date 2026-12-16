@@ -12,7 +12,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 - [药瓶图集](Assets/Items/health-potions.png) 包含小、中、大三种规格。背包图标按规格显示，手持和饮用统一使用小瓶贴图。
 - 按 `2` 装备[铁镐](Scripts/Items/Pickaxe.cs)，按 `4` 装备[铁锤](Scripts/Items/Hammer.cs)。左键挥动，按住可连续挥动。两种工具只播放动画，不判定命中，也不改变地形。
 - 按 `5` 手持黄色[火把](Scripts/Items/Torch.cs)。蓝色火把在背包第二排第一格，展开背包后可换入快捷栏。两种火把均可左键挥动，按住可连续挥动。站立、跑动、腾空和挥动时火焰持续播放 4 帧动画，每帧 0.18 秒。打开地图时暂停，拿起或换下当前火把时熄灯。暂不支持放置。
-- [手持光源](Scripts/Lighting/TorchLight.cs) 使用 Godot 的 `PointLight2D`，照明半径为 160 个世界单位。光心相对角色的偏移固定，随朝向左右翻转。距离衰减由点光源控制，[TorchMask](Scripts/Lighting/TorchMask.cs) 单独计算地形遮挡。背景墙透光，火光绕过墙角时不额外降低亮度。火光沿八个方向传播，每条路径累计最多穿过 5 格实心墙。封闭墙体同样逐格减弱火光，穿墙后仍能照亮半径内的空间，进入第 6 格实体时火光归零。
+- [手持光源](Scripts/Lighting/TorchLight.cs) 使用 Godot 的 `PointLight2D`，照明半径为 160 个世界单位。光心相对角色的偏移固定，随朝向左右翻转。距离衰减由点光源控制，[TorchMask](Scripts/Lighting/TorchMask.cs) 单独计算地形遮挡。背景墙透光，火光绕过墙角时不额外降低亮度。火光沿八个方向传播，每条路径累计最多穿过 5 格实心墙。光心所在格即使是实体也不衰减，从进入下一格开始计数。封闭墙体同样逐格减弱火光，穿墙后仍能照亮半径内的空间，进入第 6 格实体时火光归零。
 
 ### v0.0.19
 
@@ -32,7 +32,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 ### v0.0.16
 
 - [道具栏](Scripts/Inventory/Inventory.cs) 默认显示第一排 10 格快捷栏，选中第一格。按 `~` 所在键或点击右侧背包图标，展开或收起全部 60 格。
-- 按 `1`～`9`、`0` 或滚动鼠标滚轮切换快捷格，`0` 对应第十格。按滚轮实际幅度切换，向上选前一格，向下选后一格，首尾循环。小数位移可跨物理帧累计，暂停或应用失焦时清空。每个物理帧先取数字键对应的最右格，再累计滚轮位移，最后依次处理槽位点击。只有点击世界时的道具与最终装备一致，才会触发道具动作。
+- 按 `1`～`9`、`0` 或滚动鼠标滚轮切换快捷格，`0` 对应第十格。按滚轮实际幅度切换，向上选前一格，向下选后一格，首尾循环。小数位移可跨物理帧累计，暂停或应用失焦时清空。[InventoryInput](Scripts/Inventory/InventoryInput.cs) 负责预览和结算输入，每个物理帧先取数字键对应的最右格，再累计滚轮位移，最后依次处理槽位点击。只有点击世界时的道具与最终装备一致，才会触发道具动作。
 - 点击道具栏不会编辑地形。`Ctrl` + 滚轮仍用于相机缩放。世界地图打开时道具栏不接收输入。
 
 ### v0.0.15
@@ -55,7 +55,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.13
 
-- 按 `M` 开关[世界地图](Scripts/Map/WorldMap.cs)，也可按 `Esc` 关闭。打开时暂停角色、昼夜和地形编辑，关图后恢复。地图会保留上次的缩放和查看位置。
+- 按 `M` 开关[世界地图](Scripts/Map/WorldMap.cs)，也可按 `Esc` 关闭。打开时暂停角色、昼夜和地形编辑。地图通过 [GamePause](Scripts/App/GamePause.cs) 请求暂停，关图或移除地图时释放自己的请求。其他界面可通过同一个 `game.Pause.Request()` 获取暂停请求，关闭时调用 `Dispose()`。最后一个请求释放后恢复原有暂停状态。地图会保留上次的缩放和查看位置。
 - 滚轮以鼠标位置为中心缩放，每格调整为原来的 1.25 倍或其倒数，从全图概览到每格 12 像素。按住左键拖动平移，同帧滚轮优先。地图能完整显示的方向自动居中。[MapView](Scripts/Map/MapView.cs) 负责缩放、平移、边界和坐标转换。
 - 金色方块标记玩家，黑色表示未探索。玩家移动时以所在格为中心，向上下左右各揭开 7 格，覆盖 15 × 15 格区域，探索记录保留至本次游戏结束。[地图区块](Scripts/Map/MapTerrain.cs) 按需创建，每格对应一个纹理像素，已探索区域会同步地形编辑。
 
@@ -106,7 +106,9 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.5
 
-- [World](Scripts/World/World.cs) 生成 1200 行、4200 列的地图，按 `world[行, 列]` 读取 [WorldUnit](Scripts/World/WorldUnit.cs)，行列均从 0 开始。
+- [World](Scripts/World/World.cs) 默认创建 1200 行、4200 列的地图，按 `world[行, 列]` 读取 [WorldUnit](Scripts/World/WorldUnit.cs)，行列均从 0 开始。
+
+- [WorldSettings](Scripts/World/WorldSettings.cs) 指定行数、列数、每格尺寸和地平线行号。[WorldGenerator](Scripts/World/WorldGenerator.cs) 生成初始地块，初始版本为 0。可通过 `new World(new WorldSettings(100, 200, 16, horizonRow: 40))` 创建自定义世界。默认地形如下表所示。
 
 | 行号 | SBG | BG | FG |
 | --- | --- | --- | --- |
@@ -119,7 +121,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.3
 
-- [Game](Scripts/App/Game.cs) 通过 [GameResources](Scripts/App/GameResources.cs) 并行加载 SBG、BG、FG 三张地形图集、五张默认角色贴图、灰尘贴图、五张云图集、背包格子与开关图标和[道具资源](Scripts/Items/ItemResources.cs)，显示「Loading resources...」。全部加载成功后才在后台创建 `World`，提示切换为「Creating world...」。加载期间使用全屏黑色背景，所有模块初始化且世界首帧绘制完成后，统一启用物理处理、输入和背包显示，再隐藏加载层。启动前检查角色碰撞体、外观部件、装备、火把光源纹理、背包和天空节点。初始化失败时保持游戏禁用，保留遮挡并显示「Failed to load the game.」。游戏场景无法打开时，主菜单显示相同提示。
+- [Game](Scripts/App/Game.cs) 通过 [GameResources](Scripts/App/GameResources.cs) 并行加载 SBG、BG、FG 三张地形图集、五张默认角色贴图、灰尘贴图、五张云图集、背包格子与开关图标和[道具资源](Scripts/Items/ItemResources.cs)，显示「Loading resources...」。全部加载成功后才在后台创建 `World`，提示切换为「Creating world...」。加载期间使用全屏黑色背景，所有模块初始化且世界首帧绘制完成后，统一启用物理处理、输入和背包显示，再隐藏加载层。启动前检查角色碰撞体、外观部件、装备、火把光源纹理、背包和天空节点。初始化失败时保持游戏禁用，保留遮挡并显示「Failed to load the game.」。[LoadingScreen](Scripts/App/LoadingScreen.cs) 管理加载提示，加载层、背景或提示节点缺失时会补建错误界面。游戏场景无法打开时，主菜单显示相同提示。
 - [ItemResources](Scripts/Items/ItemResources.cs) 按 `ItemAtlas` 对应的路径并行加载道具图集和共用手部贴图，[ItemFactory](Scripts/Items/ItemFactory.cs) 创建道具实例，[DefaultInventory](Scripts/Inventory/DefaultInventory.cs) 配置初始槽位。道具图集默认每帧 32 × 32，也可以指定帧尺寸。创建道具时统一检查图标和动画所需的行列是否在图集范围内。
 - [SwingToolDefinition](Scripts/Items/SwingToolDefinition.cs) 配置铁剑、铁镐、铁斧和铁锤的图集、行号、帧尺寸、缩放、待机握姿、跑动握姿和挥动姿势。复用已有图集时，可以直接调用 `factory.CreateSwingTool(new SwingToolDefinition(ItemAtlas.Axes, row: 1, scale: 1.2f))` 创建第二行的变体，无需新增子类。
 - [Item](Scripts/Items/Item.cs) 保存显示配置，具体道具通过 `UseAction` 提供动作，默认无动作。[火把](Scripts/Items/Torch.cs) 还通过 [ILightSource](Scripts/Items/ILightSource.cs) 提供光色。
@@ -199,11 +201,11 @@ Linux 下完成资源导入后，在项目根目录运行 `bash Tests/run.sh`。
 
 脚本构建 Debug 工程，在无头模式下以 1600 × 960、固定 60 帧运行 [核心规则测试场景](Tests/CoreRules.tscn)。游戏输入由独立的 `SubViewport` 接收。无头模式隔离桌面焦点变化，测试主动发送失焦通知检查长按清理。测试失败时返回非零退出码。
 
-- [基础规则](Tests/CoreRules.cs) 覆盖工具默认配置和变体、道具图集越界、昼夜、地块通知、背包交换、动作目标、换装、地图暂停、连续挥动衔接、长按时进出背包和手持照明。
-- [输入](Tests/CoreRules.Input.cs) 覆盖多格和小数滚轮、同帧按键与槽位点击、连续点击的目标和朝向、动作中转身、相机和地图缩放锚点。
+- [基础规则](Tests/CoreRules.cs) 覆盖默认与自定义世界、工具默认配置和变体、道具图集越界、昼夜、地块通知、背包交换、动作目标、换装、地图暂停、连续挥动衔接、长按时进出背包和手持照明。
+- [输入](Tests/CoreRules.Input.cs) 覆盖多格和小数滚轮、同帧按键与槽位点击、连续点击的目标和朝向、动作中转身、相机和地图缩放锚点、多个暂停请求的释放顺序和地图移除。
 - [物理与灰尘](Tests/CoreRules.Physics.cs) 覆盖起跳速度增量、不同角色宽度的碰撞范围、落地前编辑地形、支撑变化、微调离开平台、台阶、头顶空间、高速碰撞、世界四边和灰尘池复用。
-- [地形与光照](Tests/CoreRules.Terrain.cs) 覆盖材料放置与回收、透明图块校验、地图缩放边界、探索和编辑同步、火光穿墙与绕墙。
-- 在临时副本中分别模拟两张背包贴图、前景地形图集、火把图集、月亮 Shader、玩家场景、游戏场景及必要子节点缺失，以及火把光源纹理缺失、火把和药瓶图集尺寸不足、碰撞形状为空或类型错误，检查失败提示与输入禁用状态。
+- [地形与光照](Tests/CoreRules.Terrain.cs) 覆盖材料放置与回收、透明图块校验、地图缩放边界、探索和编辑同步、火光穿墙与绕墙、光心所在实体格免衰减。
+- 在临时副本中分别模拟两张背包贴图、前景地形图集、火把图集、月亮 Shader、玩家场景、游戏场景、加载界面及必要子节点缺失，以及火把光源纹理缺失、火把和药瓶图集尺寸不足、碰撞形状为空或类型错误，检查失败提示与输入禁用状态。
 
 有桌面图形环境时，运行 `./godot --fixed-fps 60 res://Tests/CoreRules.tscn` 单独运行地形渲染测试，读取实际像素验证石块覆盖泥土。完整规则和输入回归通过 `bash Tests/run.sh` 运行。
 
