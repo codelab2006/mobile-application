@@ -3,41 +3,36 @@ using Godot;
 
 namespace GameApplication;
 
-public partial class TorchLight : PointLight2D
+public partial class ItemLight : PointLight2D
 {
-    // 每个通道保存一种颜色的独立强度，手持光与放置光共用同一份映射。
-    private static readonly Color[] Palette = [Torch.YellowLight, Torch.BlueLight, Torch.RedLight];
-
-    private static Vector3 GetChannel(Color color)
-    {
-        int index = Array.IndexOf(Palette, color);
-        if (index < 0)
-            throw new ArgumentException($"Unregistered light color {color}", nameof(color));
-        var channel = Vector3.Zero;
-        channel[index] = 1;
-        return channel;
-    }
-
-    public static void BindPalette(ShaderMaterial material) =>
-        material.SetShaderParameter("light_colors", Palette);
-
     private ImageTexture? _texture;
     private ShaderMaterial? _receiver;
-    public Vector3 Channel { get; private set; }
+    private LightPalette? _palette;
+    private int _colorIndex = -1;
+
+    public Vector3 Channel => _colorIndex < 0 ? Vector3.Zero : (_colorIndex % 3) switch
+    {
+        0 => Vector3.Right,
+        1 => Vector3.Up,
+        _ => Vector3.Back
+    };
     public bool IsLit { get; private set; }
     public float Radius => Texture.GetWidth() * TextureScale / 2;
 
-    private readonly TorchMask _mask = new();
+    private readonly TerrainLightMask _mask = new();
     private bool _composite;
     private int _width;
+    private int _wallDepth;
     private Vector2I _center;
     private int _revision = -1;
 #if DEBUG
     private bool _showCenter;
 #endif
 
-    public void SetReceiver(ShaderMaterial receiver, bool composite)
+    public void SetReceiver(ShaderMaterial receiver, bool composite, LightPalette palette)
     {
+        _colorIndex = IsLit ? palette.IndexOf(Color) : -1;
+        _palette = palette;
         _receiver = receiver;
         _revision = -1;
         _texture = null;
@@ -45,7 +40,7 @@ public partial class TorchLight : PointLight2D
         _composite = composite;
         Enabled = IsLit && !composite;
         if (!composite)
-            receiver.SetShaderParameter("hand_channel", Channel);
+            receiver.SetShaderParameter("hand_index", _colorIndex);
     }
 
     public void ValidateTexture()
@@ -54,17 +49,39 @@ public partial class TorchLight : PointLight2D
             throw new InvalidOperationException("TorchLight requires a valid texture");
     }
 
-    public void SetLightSource(ILightSource? source)
+    private int ColorIndex(Color color, LightPalette? palette) =>
+        (palette ?? _palette ?? throw new InvalidOperationException("Missing light palette")).IndexOf(color);
+
+    public void ValidateSource(ILightSource? source)
     {
-        IsLit = source != null;
-        Enabled = IsLit && !_composite;
         if (source != null)
+            ColorIndex(source.LightColor, null);
+    }
+
+    public void SetLightSource(ILightSource? source, LightPalette? palette = null)
+    {
+        var color = source?.LightColor;
+        var settings = source?.Settings;
+        int index = color.HasValue ? ColorIndex(color.Value, palette) : -1;
+        if (settings != null)
         {
-            Color = source.LightColor;
-            Channel = GetChannel(source.LightColor);
-            if (!_composite)
-                _receiver?.SetShaderParameter("hand_channel", Channel);
+            ValidateTexture();
+            TextureScale = settings.Radius / (Texture.GetWidth() / 2f);
+            Energy = settings.Energy;
+            if (_wallDepth != settings.WallDepth)
+            {
+                _wallDepth = settings.WallDepth;
+                _revision = -1;
+            }
         }
+        _colorIndex = index;
+        _palette = palette ?? _palette;
+        IsLit = color.HasValue;
+        Enabled = IsLit && !_composite;
+        if (color.HasValue)
+            Color = color.Value;
+        if (!_composite)
+            _receiver?.SetShaderParameter("hand_index", _colorIndex);
 #if DEBUG
         if (_showCenter)
             QueueRedraw();
@@ -96,7 +113,7 @@ public partial class TorchLight : PointLight2D
 
         var center = (Vector2I)(GlobalPosition / world.CellSize).Floor();
         int radius = Mathf.CeilToInt(Radius / world.CellSize);
-        int width = TorchMask.WidthForRadius(radius);
+        int width = TerrainLightMask.WidthForRadius(radius);
         if (_revision == world.Revision && _center == center && _width == width)
             return;
 
@@ -104,7 +121,7 @@ public partial class TorchLight : PointLight2D
         _revision = world.Revision;
         _width = width;
         var first = center - Vector2I.One * (width / 2);
-        var pixels = _mask.Build(world, center, radius);
+        var pixels = _mask.Build(world, center, radius, _wallDepth);
         using var image = Image.CreateFromData(width, width, false, Image.Format.R8, pixels);
         if (_texture == null)
         {

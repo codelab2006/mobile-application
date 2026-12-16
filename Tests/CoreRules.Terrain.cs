@@ -104,31 +104,36 @@ public partial class CoreRules
 
     private static void TestTorchMask(World world)
     {
-        var mask = new TorchMask();
+        var mask = new TerrainLightMask();
         var center = new Vector2I(50, world.HorizonRow - 1);
-        byte[] pixels = mask.Build(world, center, 10);
+        byte[] pixels = mask.Build(world, center, 10, LightSettings.Default.WallDepth);
         int source = pixels.Length / 2;
-        int width = TorchMask.WidthForRadius(10);
+        int width = TerrainLightMask.WidthForRadius(10);
         for (int depth = 1; depth <= 6; depth++)
             Check(pixels[source + depth * width] == Mathf.Max(0, 255 - 43 * depth), $"Wall depth {depth}");
 
+        pixels = mask.Build(world, center, 10, 0);
+        Check(pixels[source + width] == 0, "Opaque wall profile");
+        pixels = mask.Build(world, center, 10, 2);
+        Check(pixels[source + 2 * width] > 0 && pixels[source + 3 * width] == 0, "Custom wall depth");
+
         // 光心所在实体格不消耗穿墙次数，从进入下一格开始计数。
-        pixels = mask.Build(world, center + Vector2I.Down, 10);
+        pixels = mask.Build(world, center + Vector2I.Down, 10, LightSettings.Default.WallDepth);
         Check(pixels[source] == 255 && pixels[source + width * 5] == 40 &&
             pixels[source + width * 6] == 0, "Solid source cell is exempt");
 
         // 五层封闭实体后掏空一格，亮度保持在第五层的数值。
         world.RemoveLayer(center.Y + 6, center.X);
-        pixels = mask.Build(world, center, 10);
+        pixels = mask.Build(world, center, 10, LightSettings.Default.WallDepth);
         Check(pixels[source + 6 * width] == 40, "Light exits five layers");
         center = new Vector2I(50, 50);
         Fill(world, 50, 51);
-        pixels = mask.Build(world, center, 10);
+        pixels = mask.Build(world, center, 10, LightSettings.Default.WallDepth);
         Check(pixels[source + 2] == 255, "Light can go around an isolated wall");
         Fill(world, 50, 49);
         Fill(world, 49, 50);
         Fill(world, 51, 50);
-        pixels = mask.Build(world, center, 10);
+        pixels = mask.Build(world, center, 10, LightSettings.Default.WallDepth);
         Check(pixels[source + width + 1] == 212, "Closed diagonal corner costs one wall");
     }
 }

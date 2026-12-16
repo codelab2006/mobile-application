@@ -106,7 +106,9 @@ public partial class CoreRules : Node
                 TestPlayback(game.GetNode<Player>("Player"));
                 await TestGame(game, inventory);
                 await TestInput(game, inventory);
+                TestPlacementViews();
                 await TestPlacementInput(game, inventory);
+                await TestFacing(game, inventory);
                 await TestPause(game);
                 using (game.Pause.Request())
                 {
@@ -252,6 +254,19 @@ public partial class CoreRules : Node
         Check(playback.Advance(2) && playback.Current == null, "Large time step");
 
         var next = new ItemUseContext(player, new Vector2(8, 24), new Vector2I(0, 1));
+        ItemUseContext? finished = null;
+        var restart = new ItemUseAction(default, true, 2, [20, 40], used => finished = used,
+            tryBegin: used => used.Target != Vector2.Zero, restartOnClick: true);
+        playback.TryStart(restart, context);
+        playback.Advance(0.5f);
+        Check(!playback.RequestUse(restart, default, false) && playback.RotationDegrees == 40,
+            "Rejected restart keeps progress");
+        Check(!playback.RequestUse(restart, next, true) && playback.RotationDegrees == 40,
+            "Hold does not restart a click-only restart");
+        Check(playback.RequestUse(restart, next, false) && playback.RotationDegrees == 20 && finished == null,
+            "Explicit click restarts without completing the previous action");
+        playback.Advance(1);
+        Check(finished?.Target == next.Target && playback.Current == null, "Restart uses new target and clears hold");
         int swings = 0;
         var swing = new ItemUseAction(default, true, 2, [20, 40], used =>
         {
@@ -271,6 +286,10 @@ public partial class CoreRules : Node
         playback.RequestUse(cancel, next, true);
         playback.Advance(1);
         Check(playback.Current == null, "Cancellation during completion stops repeat");
+        var cancelled = new ItemUseAction(default, true, 1, [10], _ => completed++,
+            tryBegin: _ => { playback.Cancel(); return true; });
+        Check(!playback.RequestUse(cancelled, context, true) && playback.Current == null &&
+            !playback.Advance(1) && completed == 1, "Cancellation during start wins");
     }
 
     private static void TestSlots(Item first, Item second)
@@ -290,6 +309,63 @@ public partial class CoreRules : Node
         slots.QueueClick(0, 1, false);
         slots.ApplyInput(0);
         Check(slots.Selected == 1 && slots.Equipped == first && slots.Dragged == null, "Select then place");
+    }
+
+    private sealed class InvalidLamp(Item source) : Item(source.Frames, source.Idle), ILightSource
+    {
+        public Color LightColor => Colors.Green;
+    }
+
+    private static void TestRejectedEquipment(Player player, Item original)
+    {
+        var slots = new InventorySlots(1, 2);
+        var invalid = new InvalidLamp(original);
+        slots.SetItem(0, 0, original);
+        slots.SetItem(0, 1, invalid);
+        slots.BindEquipment(player.Equip);
+
+        void Reject(Action equip)
+        {
+            try
+            {
+                equip();
+                Check(false, "Expected unregistered light rejection");
+            }
+            catch (ArgumentException)
+            {
+                Check(slots.Selected == 0 && slots.Equipped == original && !slots.HasClicks &&
+                    player.GetNode<ItemLight>("TorchLight").Color == Torch.YellowLight,
+                    "Rejected equipment preserves inventory and player");
+            }
+        }
+
+        Reject(() => slots.SetItem(0, 0, invalid));
+        Reject(() => slots.ApplyInput(1));
+        slots.QueueClick(0, 1, true);
+        slots.ApplyInput(0);
+        slots.QueueClick(0, 0, true);
+        Reject(() => slots.ApplyInput(0));
+        Check(slots.Dragged == invalid && slots[0, 1] == null, "Rejected swap restores dragged item");
+
+        // 提交后的订阅方失败不能单独回滚槽位，导致手持装备与背包不一致。
+        var replacement = new TargetProbe(original, ItemUseAction.Swing(default));
+        slots.SetItem(0, 1, replacement);
+        slots.EquipmentChanged += _ => throw new InvalidOperationException("Observer failed");
+        void Notify(Action commit, Item expected, bool lit)
+        {
+            try
+            {
+                commit();
+                Check(false, "Expected observer failure");
+            }
+            catch (InvalidOperationException error) when (error.Message == "Observer failed")
+            {
+                Check(slots.Equipped == expected && player.GetNode<ItemLight>("TorchLight").IsLit == lit,
+                    "Observer failure leaves player and slots committed");
+            }
+        }
+        Notify(() => slots.ApplyInput(1), replacement, false);
+        Notify(() => slots.SetItem(0, 1, original), original, true);
     }
 
     private async Task TestGame(Game game, Inventory inventory)
@@ -337,12 +413,37 @@ public partial class CoreRules : Node
         await Tick(1);
         Click(true);
         await Tick(2);
-        Check(player.GetNode<TorchLight>("TorchLight").Enabled && equipment.RotationDegrees < -170,
+        Check(player.GetNode<ItemLight>("TorchLight").Enabled && equipment.RotationDegrees < -170,
             "Torch stays lit during swing");
         game.GetNode<WorldInput>("WorldInput").Notification((int)NotificationApplicationFocusOut);
         await Tick(20);
         Check(equipment.RotationDegrees == 0, "Focus loss clears held input");
+        var torch = inventory.Equipped!;
+        var switchOnUse = new ItemUseAction(default, false, 18, [-50],
+            tryBegin: context => { context.User.Equip(torch); return true; });
+        player.Equip(new TargetProbe(torch, switchOnUse));
+        Check(!player.TryUseItem(player.Position, ItemActionSlot.Primary) && equipment.RotationDegrees == 0,
+            "Switch during begin does not animate the new item");
+        TestRejectedEquipment(player, torch);
         Click(false);
+
+        int starts = 0;
+        var next = new TargetProbe(torch, new ItemUseAction(default, true, 18, [-10],
+            tryBegin: _ => { starts++; return true; }));
+        var first = new TargetProbe(torch, new ItemUseAction(default, true, 18, [-20],
+            tryBegin: context => { context.User.Equip(next); return true; }));
+        player.Equip(first);
+        Click(true);
+        Click(false);
+        Click(true);
+        await Tick(3);
+        Check(inventory.Equipped == next && starts == 0, "Queued clicks and hold cannot follow callback equipment change");
+        Click(false);
+        Click(true);
+        Click(false);
+        await Tick(1);
+        Check(starts == 1, "Fresh press uses replacement");
+        player.Equip(torch);
     }
 
     private async Task Tick(int count)

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -11,24 +12,64 @@ public partial class PlacementLayer : Node2D
 
     public void Initialize(World world, PlacedObjectFactory factory)
     {
+        if (_world != null)
+            throw new InvalidOperationException("Placement layer already initialized");
         _factory = factory;
         _world = world;
-        world.Placement.Placed += AddPlacement;
-        world.Placement.Removed += RemovePlacement;
+        if (IsNodeReady())
+            BindView();
+    }
+
+    public override void _Ready()
+    {
+        if (_world != null)
+            BindView();
+    }
+
+    private void BindView()
+    {
+        // 离树时光源已注销，支撑也可能改变。以现有占用为准重建节点。
+        ClearNodes();
+        try
+        {
+            _world!.Placement.BindView(TryAddPlacement, RemovePlacement);
+        }
+        catch
+        {
+            ClearNodes();
+            throw;
+        }
+    }
+
+    private void ClearNodes()
+    {
+        foreach (var node in _nodes.Values)
+            node.Free();
+        _nodes.Clear();
     }
 
     public override void _ExitTree()
     {
         if (_world == null)
             return;
-        _world.Placement.Placed -= AddPlacement;
-        _world.Placement.Removed -= RemovePlacement;
+        _world.Placement.UnbindView(TryAddPlacement);
+        RequestReady();
     }
 
-    private void AddPlacement(PlacedObject placed)
+    private bool TryAddPlacement(PlacedObject placed)
     {
-        if (_world != null)
-            _nodes.Add(placed, _factory.Create(this, placed, _world.CellSize));
+        if (_world == null || !IsInsideTree() || IsQueuedForDeletion() ||
+            _factory.Create(this, placed, _world.CellSize) is not { } node)
+            return false;
+
+        if (IsQueuedForDeletion())
+        {
+            node.Free();
+            return false;
+        }
+
+        _nodes.Add(placed, node);
+        return true;
     }
 
     private void RemovePlacement(PlacedObject placed)

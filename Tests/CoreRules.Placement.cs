@@ -1,4 +1,5 @@
 #if TOOLS
+using System;
 using System.Threading.Tasks;
 using Godot;
 
@@ -84,6 +85,101 @@ public partial class CoreRules
         Check(!placement.TryPlace(torch, new Vector2I(15, 19), new Vector2I(15, 24), false), "Upper cell beyond reach");
     }
 
+    private void TestPlacementViews()
+    {
+        var world = new World(new WorldSettings(10, 10, 16, 5));
+        var layer = new PlacementLayer();
+        AddChild(layer);
+        var factory = new PlacedObjectFactory();
+        layer.Initialize(world, factory);
+        var cell = new Vector2I(3, 4);
+        var furniture = new Furniture();
+        int commits = 0;
+        world.Placement.Placed += _ => commits++;
+        bool Place() => world.Placement.TryPlace(furniture, cell, cell, false);
+        Check(!Place() && layer.GetChildCount() == 0 && commits == 0, "No renderer rejects placement");
+
+        using var scene = new PackedScene();
+        var template = new Node2D();
+        Check(scene.Pack(template) == Error.Ok, "Pack furniture view");
+        template.Free();
+        bool fail = true;
+        bool changeSupport = true;
+        factory.Register<Furniture, Node2D>(scene, (node, item, placed, size) =>
+        {
+            if (fail)
+                throw new InvalidOperationException("Furniture initialization failed");
+            if (changeSupport)
+            {
+                Check(!Place(), "No nested placement during initialization");
+                world.RemoveLayer(5, 3);
+            }
+            node.Position = placed.Bounds.Position * size;
+        });
+        try
+        {
+            Place();
+            Check(false, "Expected initialization failure");
+        }
+        catch (InvalidOperationException exception) when (exception.Message == "Furniture initialization failed")
+        {
+            Check(layer.GetChildCount() == 0 && commits == 0, "Failed view leaves no node or event");
+        }
+        fail = false;
+        Check(!Place() && layer.GetChildCount() == 0 && commits == 0 &&
+            world.Placement.GetAt(cell) == null, "Support removed during initialization rolls back view");
+        changeSupport = false;
+        world.AddLayer(5, 3);
+        Check(Place() && commits == 1 && layer.GetChildCount() == 1, "Reuse entire footprint after failure");
+        Check(world.Placement.TryRemove(cell) && layer.GetChildCount() == 0, "Remove registered furniture");
+        RemoveChild(layer);
+        Check(!Place() && world.Placement.GetAt(cell) == null, "Detached layer blocks new placements");
+        AddChild(layer);
+        Check(Place() && layer.GetChildCount() == 1, "Reattached layer prepares new nodes");
+        RemoveChild(layer);
+        world.RemoveLayer(5, 3);
+        AddChild(layer);
+        Check(layer.GetChildCount() == 0 && world.Placement.GetAt(cell) == null,
+            "Detached support removal clears stale views");
+        world.AddLayer(5, 3);
+        layer.Free();
+        Check(!Place(), "Freed layer cannot leave invisible occupancy");
+    }
+
+    private sealed class GreenLight : ILightSource
+    {
+        public Color LightColor => Colors.Green;
+    }
+
+    private sealed class SmallLight : ILightSource
+    {
+        public Color LightColor => Torch.YellowLight;
+        public LightSettings Settings { get; } = new(80, 0.5f, 0);
+    }
+
+    private static void TestLightValidation(ItemLight light, Torch torch)
+    {
+        light.SetLightSource(new SmallLight());
+        Check(light.Radius == 80 && light.Energy == 0.5f, "Custom light radius and energy");
+        light.SetLightSource(torch);
+        Check(light.Radius == 160 && Mathf.IsEqualApprox(light.Energy, 0.95f), "Restore default light settings");
+        foreach (var source in new Torch?[] { null, torch })
+        {
+            light.SetLightSource(source);
+            var before = (light.Enabled, light.IsLit, light.Color, light.Channel);
+            try
+            {
+                light.SetLightSource(new GreenLight());
+                Check(false, "Unregistered light rejected");
+            }
+            catch (ArgumentException)
+            {
+                Check(before == (light.Enabled, light.IsLit, light.Color, light.Channel),
+                    "Invalid color preserves all light state");
+            }
+        }
+    }
+
     private async Task TestLights()
     {
         var world = new World(new WorldSettings(40, 180, 16, 30));
@@ -98,16 +194,19 @@ public partial class CoreRules
         var blue = factory.CreateBlueTorch();
         var map = new PlacedLightMap();
         viewport.AddChild(map);
-        map.Initialize(material);
-        var lights = new TorchLight[40];
+        var palette = new LightPalette(Torch.YellowLight, Torch.BlueLight, Torch.RedLight,
+            Colors.Green, Torch.RedLight);
+        Check(palette.Pages == 2, "Fourth light color requires another RGB page");
+        map.Initialize(material, palette);
+        var lights = new ItemLight[40];
         for (int i = 0; i < lights.Length; i++)
         {
-            var lamp = scene.Instantiate<TorchLight>();
+            var lamp = scene.Instantiate<ItemLight>();
             viewport.AddChild(lamp);
             lamp.Position = new Vector2(100 + i * 56, 160);
-            lamp.SetLightSource(i % 2 == 0 ? yellow : blue);
+            lamp.SetLightSource(i % 2 == 0 ? yellow : blue, palette);
             if (i == 0)
-                lamp.SetReceiver(material, composite: false);
+                lamp.SetReceiver(material, composite: false, palette);
             else
                 map.Register(lamp);
             lights[i] = lamp;
@@ -190,11 +289,32 @@ public partial class CoreRules
         using var allColors = viewport.GetTexture().GetImage();
         var mixed = allColors.GetPixel(156, 160);
         Check(mixed.R > 0.95f && mixed.G > 0.9f && mixed.B > 0.95f, "Three independent light channels");
+        map.Unregister(lights[1]);
+        map.Unregister(lights[2]);
+        var green = new GreenLight();
+        lights[1].Position = new Vector2(800, 12);
+        lights[1].SetLightSource(green, palette);
+        map.Register(lights[1]);
+        lights[0].Position = new Vector2(1200, 12);
+        lights[0].SetLightSource(green);
+        lights[0].UpdateLight(world);
+        map.UpdateView(world, view);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var fourth = viewport.GetTexture().GetImage();
+        var placedGreen = fourth.GetPixel(800, 12);
+        Check(placedGreen.G > 0.9f && placedGreen.R < 0.01f &&
+            fourth.GetPixel(1200, 12).G > 0.9f, "Fourth color in hand and placed");
+        Check(fourth.GetPixel(800, 310).R < 0.01f, "No light bleeding across RGB pages");
+        lights[0].Position = lights[1].Position;
+        lights[0].UpdateLight(world);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var greenOverlap = viewport.GetTexture().GetImage();
+        Check(greenOverlap.GetPixel(800, 12).G > placedGreen.G, "Fourth color overlaps independently");
         viewport.QueueFree();
     }
 
     private async Task TestOverlap(SubViewport viewport, World world, PlacedLightMap map, Rect2 view,
-        TorchLight[] lights, Torch yellow, Torch blue)
+        ItemLight[] lights, Torch yellow, Torch blue)
     {
         // 两排各十根。先点亮距中心等远的四角，验证同样的光照贡献逐次递减。
         var samples = new Color[3];
@@ -246,6 +366,7 @@ public partial class CoreRules
         Press(Key.Key5);
         await Tick(1);
         TestPlacement((Torch)inventory.Equipped!);
+        TestLightValidation(player.GetNode<ItemLight>("TorchLight"), (Torch)inventory.Equipped!);
         Mouse(MouseButton.Right, position + Vector2.Up * 150);
         await Tick(1);
         Check(layer.GetChildCount() == 0 && equipment.RotationDegrees == 0, "Invalid placement has no animation");
@@ -271,9 +392,14 @@ public partial class CoreRules
         _viewport.PushInput(click, true);
         await Tick(1);
         Check(layer.GetChildCount() == 1 && Mathf.IsEqualApprox(equipment.RotationDegrees, -135), "Place on press");
+        game.RemoveChild(layer);
+        game.AddChild(layer);
+        await Tick(2);
+        Check(layer.GetChildCount() == 1 && game.GetNode<WorldLighting>("Background").PlacedLights.GetChildCount() == 2,
+            "Rebind restores one multi-cell torch and one light");
         var placed = layer.GetChild<PlacedTorch>(0);
         var flame = placed.GetNode<AnimatedSprite2D>("Flame");
-        var light = placed.GetNode<TorchLight>("TorchLight");
+        var light = placed.GetNode<ItemLight>("TorchLight");
         Check(flame.IsPlaying() && light.IsLit && light.Position == new Vector2(8, 12), "Vertical flame center");
         MoveMouse(position + Vector2.Right * 16);
         await Tick(22);
@@ -282,7 +408,7 @@ public partial class CoreRules
         _viewport.PushInput(click, true);
         Press(Key.Key1);
         await Tick(1);
-        Check(light.IsLit && !player.GetNode<TorchLight>("TorchLight").Enabled, "Placed torch outlives equipment");
+        Check(light.IsLit && !player.GetNode<ItemLight>("TorchLight").Enabled, "Placed torch outlives equipment");
         Press(Key.M);
         int frame = flame.Frame;
         float progress = flame.FrameProgress;
@@ -292,8 +418,10 @@ public partial class CoreRules
         await Tick(3);
         Press(Key.F7);
         Mouse(MouseButton.Right, position + Vector2.Up * 32);
+        Press(Key.F7);
         await Tick(3);
-        Check(layer.GetChildCount() == 0, "F7 removes from top");
+        Check(layer.GetChildCount() == 0, "F7 removes from top before same-tick toggle");
+        Press(Key.F7);
         // 在空中搭一格侧墙，再检查拖拽快捷栏里的蓝火把。
         var wall = position + Vector2.Up * 48;
         for (int i = 0; i < 3; i++)
@@ -334,7 +462,7 @@ public partial class CoreRules
         Press(Key.Key7);
         Mouse(MouseButton.Right, position);
         await Tick(1);
-        Check(inventory.Equipped is Torch { AtlasRow: 2 } && player.GetNode<TorchLight>("TorchLight").Color == Torch.RedLight
+        Check(inventory.Equipped is Torch { AtlasRow: 2 } && player.GetNode<ItemLight>("TorchLight").Color == Torch.RedLight
             && layer.GetChildCount() == 1 && layer.GetChild<PlacedTorch>(0).Light.Color == Torch.RedLight,
             "Red torch in slot seven lights both hand and placement");
     }

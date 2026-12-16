@@ -18,9 +18,12 @@ public sealed class ItemFactory(ItemResources resources)
         new(resources[SwingToolDefinition.Axe.Atlas], _extendedHand, _flexedHand);
     public Hammer CreateHammer() =>
         new(resources[SwingToolDefinition.Hammer.Atlas], _extendedHand, _flexedHand);
-    public Torch CreateYellowTorch() => Torch.CreateYellow(resources[ItemAtlas.Torches], resources.Hands.Raised);
-    public Torch CreateBlueTorch() => Torch.CreateBlue(resources[ItemAtlas.Torches], resources.Hands.Raised);
-    public Torch CreateRedTorch() => Torch.CreateRed(resources[ItemAtlas.Torches], resources.Hands.Raised);
+    public Torch CreateTorch(TorchDefinition definition) =>
+        new(resources[ItemAtlas.Torches], resources.Hands.Raised, definition);
+
+    public Torch CreateYellowTorch() => CreateTorch(TorchDefinition.Yellow);
+    public Torch CreateBlueTorch() => CreateTorch(TorchDefinition.Blue);
+    public Torch CreateRedTorch() => CreateTorch(TorchDefinition.Red);
     public HealthPotion CreatePotion(PotionSize size) =>
         new(resources[ItemAtlas.HealthPotions], _extendedHand, _flexedHand, size);
 }

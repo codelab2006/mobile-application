@@ -7,13 +7,15 @@ uniform vec4 map_rect;
 uniform sampler2D placed_lights : filter_linear, repeat_disable, hint_default_white;
 uniform vec4 placed_rect = vec4(0.0, 0.0, 1.0, 1.0);
 uniform float daylight;
-uniform vec4 light_colors[3];
-uniform vec3 hand_channel;
+uniform sampler2D light_colors : filter_nearest, repeat_disable;
+uniform int hand_index = -1;
 
 varying vec2 placed_uv;
 varying vec2 light_uv;
 varying vec3 available;
-varying vec3 transmission;
+varying vec3 other_remaining;
+varying float hand_remaining;
+varying vec3 hand_color;
 
 void vertex() {
     vec2 world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
@@ -22,32 +24,47 @@ void vertex() {
     light_uv = (world_pos - map_rect.xy) / map_rect.zw;
 }
 
-// 同色先合成强度，再按原始光色混合，避免密集的同色火把变白。
-vec3 torch_color(vec3 remaining) {
-    vec3 intensity = 2.0 * (1.0 - remaining) / (2.0 - remaining);
-    vec3 remaining_color = vec3(1.0);
-    for (int i = 0; i < 3; i++) {
-        remaining_color *= 1.0 - light_colors[i].rgb * intensity[i];
-    }
-    return 1.0 - remaining_color;
+float intensity(float remaining) {
+    return 2.0 * (1.0 - remaining) / (2.0 - remaining);
 }
 
 void fragment() {
     float energy = texture(light_map, light_uv).r * daylight * daylight * 4.0;
     float ambient = pow(energy / (1.0 + energy), 1.0 / 2.2);
     available = COLOR.rgb * (1.0 - ambient);
-    transmission = texture(placed_lights, placed_uv).rgb;
-    COLOR.rgb = COLOR.rgb * ambient + available * torch_color(transmission);
+
+    int count = textureSize(light_colors, 0).x;
+    int pages = (count + 2) / 3;
+    other_remaining = vec3(1.0);
+    hand_remaining = 1.0;
+    hand_color = vec3(0.0);
+    // 同色先合成强度，只有手持光对应的通道需要在 light() 中再次计算。
+    vec2 uv = clamp(placed_uv, 0.5 / placed_rect.zw, 1.0 - 0.5 / placed_rect.zw);
+    for (int page = 0; page < pages; page++) {
+        vec3 remaining = texture(placed_lights, vec2(uv.x, (uv.y + float(page)) / float(pages))).rgb;
+        for (int j = 0; j < 3; j++) {
+            int i = page * 3 + j;
+            if (i >= count) {
+                break;
+            }
+            vec3 color = texelFetch(light_colors, ivec2(i, 0), 0).rgb;
+            if (i == hand_index) {
+                hand_remaining = remaining[j];
+                hand_color = color;
+            } else {
+                other_remaining *= 1.0 - color * intensity(remaining[j]);
+            }
+        }
+    }
+    vec3 unlit = other_remaining * (1.0 - hand_color * intensity(hand_remaining));
+    COLOR.rgb = COLOR.rgb * ambient + available * (1.0 - unlit);
 }
 
-// 手持光源只补上合成后的差值。独立手持时沿用原生灯光的采样结果。
 void light() {
     vec3 hand = LIGHT_COLOR.rgb * LIGHT_ENERGY * torch_weight(torch_uv);
-    vec3 extra = hand;
-    if (transmission != vec3(1.0)) {
-        vec3 intensity = hand_channel * max(hand.r, max(hand.g, hand.b));
-        vec3 combined = transmission * (1.0 - torch_opacity(intensity));
-        extra = torch_color(combined) - torch_color(transmission);
-    }
-    LIGHT = vec4(available * extra, LIGHT_COLOR.a);
+    float peak = max(hand_color.r, max(hand_color.g, hand_color.b));
+    float strength = max(hand.r, max(hand.g, hand.b)) / max(peak, 0.000001);
+    float combined = hand_remaining * (1.0 - torch_opacity(vec3(strength)).r);
+    float extra = intensity(combined) - intensity(hand_remaining);
+    LIGHT = vec4(available * other_remaining * hand_color * extra, LIGHT_COLOR.a);
 }

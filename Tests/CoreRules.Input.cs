@@ -59,6 +59,114 @@ public partial class CoreRules
         GetTree().Paused = false;
     }
 
+    private async Task TestFacing(Game game, Inventory inventory)
+    {
+        var player = game.GetNode<Player>("Player");
+        var visual = player.GetNode<PlayerVisual>("Visual");
+        var layer = game.GetNode<PlacementLayer>("Placements");
+        var left = new Vector2(744, 515);
+        var right = new Vector2(1100, 450);
+        await Tick(12);
+        Mouse(MouseButton.Right, left);
+        Mouse(MouseButton.Right, right);
+        await Tick(1);
+        Check(!player.FacingLeft && !visual.FlipH && layer.GetChildCount() == 2, "Last click faces right without a second placement");
+        Mouse(MouseButton.Left, left);
+        await Tick(1);
+        Check(player.FacingLeft && visual.FlipH, "Blocked swing can turn during placement");
+        await Tick(12);
+        Mouse(MouseButton.Right, right);
+        await Tick(1);
+        Check(!visual.FlipH && layer.GetChildCount() == 2, "Out-of-range placement still turns");
+        Press(Key.Key0);
+        Mouse(MouseButton.Left, left);
+        await Tick(1);
+        Check(inventory.Equipped == null && visual.FlipH, "Empty hand can turn");
+        using var hold = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Position = left, Pressed = true };
+        _viewport.PushInput(hold, true);
+        await Tick(1);
+        MoveMouse(right);
+        await Tick(1);
+        Check(!visual.FlipH, "Empty hand follows held right button");
+        MoveMouse(new Vector2(40, 40));
+        await Tick(1);
+        Check(!visual.FlipH, "Held pointer over inventory does not turn");
+        MoveMouse(left);
+        await Tick(1);
+        Check(visual.FlipH, "Held pointer turns again after leaving inventory");
+        hold.Pressed = false;
+        _viewport.PushInput(hold, true);
+        MoveMouse(right);
+        await Tick(1);
+        Check(visual.FlipH, "Pointer movement after release does not turn");
+        Press(Key.F7);
+        Mouse(MouseButton.Right, right);
+        await Tick(1);
+        Check(!visual.FlipH, "Edit click turns");
+        Press(Key.F7);
+        Input.ActionPress("move_right");
+        Mouse(MouseButton.Right, left);
+        await Tick(3);
+        Input.ActionRelease("move_right");
+        Check(!visual.FlipH && player.Velocity.X > 0, "Movement overrides opposite click on start");
+        Mouse(MouseButton.Left, left);
+        await Tick(1);
+        Check(!visual.FlipH && player.Velocity.X > 0, "Coasting blocks click turn");
+        await Tick(20);
+        Mouse(MouseButton.Left, left);
+        Press(Key.F7);
+        await Tick(1);
+        Check(visual.FlipH, "Stationary click before F7 is preserved");
+        Press(Key.F7);
+        Input.ActionPress("jump");
+        Mouse(MouseButton.Right, right);
+        await Tick(1);
+        Input.ActionRelease("jump");
+        Check(!visual.FlipH && player.Velocity.Y < 0, "Vertical jump allows click turn");
+        Input.ActionPress("rise");
+        Click(true);
+        await Tick(1);
+        MoveMouse(left);
+        await Tick(1);
+        Click(false);
+        Input.ActionRelease("rise");
+        Check(visual.FlipH && player.Velocity.X == 0 && player.Velocity.Y < 0, "Vertical flight allows click turn");
+        await Tick(42);
+        Mouse(MouseButton.Right, right);
+        await Tick(1);
+        Check(!visual.FlipH && player.Velocity.X == 0 && player.Velocity.Y > 0, "Vertical fall allows click turn");
+        await Tick(40);
+        Mouse(MouseButton.Left, left);
+        await Tick(1);
+        Mouse(MouseButton.Left, new Vector2(320, 40));
+        await Tick(1);
+        Check(visual.FlipH, "Inventory click does not turn");
+
+        // 在玩家右侧搭一堵两格高的墙，顶部无法站立放置，两侧均可挂。
+        Press(Key.Key5);
+        Input.ActionPress("move_right");
+        await Tick(2);
+        Input.ActionRelease("move_right");
+        Check(!player.FacingLeft && player.Velocity.X > 0, "Facing right before reversal");
+        var wall = (player.Position / 16).Floor() + new Vector2(3, -1);
+        var pointer = player.GetCanvasTransform() * (wall * 16 + Vector2.One * 8);
+        Press(Key.F7);
+        for (int i = 0; i < 3; i++)
+        {
+            Mouse(MouseButton.Left, pointer);
+            Mouse(MouseButton.Left, pointer + Vector2.Up * 16);
+        }
+        Press(Key.F7);
+        Input.ActionPress("move_left");
+        int count = layer.GetChildCount();
+        Mouse(MouseButton.Right, pointer);
+        await Tick(1);
+        Input.ActionRelease("move_left");
+        Check(player.FacingLeft && visual.FlipH && layer.GetChildCount() == count + 1 &&
+            layer.GetChild<PlacedTorch>(count).Position.X == (wall.X - 1) * 16,
+            "Placement uses right-facing click before movement reverses facing");
+    }
+
     private async Task TestInput(Game game, Inventory inventory)
     {
         var player = game.GetNode<Player>("Player");

@@ -3,6 +3,7 @@ namespace GameApplication;
 // 每个装备栏独立记录进度，换装时取消，只有自然结束才触发完成回调。
 public sealed class ItemUsePlayback
 {
+    private int _version;
     private double _phase;
     private int _frame;
     private ItemUseContext _context;
@@ -13,9 +14,18 @@ public sealed class ItemUsePlayback
 
     public bool TryStart(ItemUseAction? action, ItemUseContext context)
     {
-        if (action == null || Current != null || !action.TryBegin(context))
+        return action != null && Current == null && Begin(action, context);
+    }
+
+    private bool Begin(ItemUseAction action, ItemUseContext context)
+    {
+        // 开始回调可能换装、取消或启动另一个动作，外层请求不能覆盖新状态。
+        int version = _version;
+        if (!action.TryBegin(context) || version != _version)
             return false;
 
+        _repeat = null;
+        _version++;
         Current = action;
         _context = context;
         _phase = 0;
@@ -26,13 +36,21 @@ public sealed class ItemUsePlayback
     // 连用意图只在本次物理更新有效，移入界面或松键后不排队补播。
     public bool RequestUse(ItemUseAction action, ItemUseContext context, bool held)
     {
+        if (!held)
+        {
+            if (Current != null && (Current != action || !action.RestartOnClick))
+                return false;
+            return Begin(action, context);
+        }
+
         bool started = TryStart(action, context);
-        _repeat = held && action.RepeatWhileHeld && Current == action ? context : null;
+        _repeat = action.RepeatWhileHeld && Current == action ? context : null;
         return started;
     }
 
     public void Cancel()
     {
+        _version++;
         _repeat = null;
         Current = null;
         _context = default;

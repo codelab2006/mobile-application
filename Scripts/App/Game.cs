@@ -63,7 +63,7 @@ public partial class Game : Node2D
         public WorldRenderer Renderer { get; } = game.Require<WorldRenderer>("WorldRenderer");
         public WorldLighting Lighting { get; } = game.Require<WorldLighting>("Background");
         public WorldMap Map { get; } = game.Require<WorldMap>("MapLayer/WorldMap");
-        public TorchLight Torch { get; } = game.Require<TorchLight>("Player/TorchLight");
+        public ItemLight HandLight { get; } = game.Require<ItemLight>("Player/TorchLight");
         public PlacementLayer Placements { get; } = game.Require<PlacementLayer>("Placements");
         public TerrainCollision Terrain { get; } = game.Require<TerrainCollision>("TerrainCollision");
         public WorldCamera Camera { get; } = game.Require<WorldCamera>("Player/Camera2D");
@@ -74,15 +74,17 @@ public partial class Game : Node2D
         nodes.Player.Position = new Vector2(world.Width / 2f, world.HorizonY - 5 * world.CellSize);
         nodes.Camera.Initialize(world);
         nodes.Renderer.Initialize(world, resources.Atlases);
-        nodes.Lighting.Initialize(world, nodes.Renderer, nodes.Player, nodes.Torch, resources.Clouds);
+        var palette = new LightPalette(Array.ConvertAll(TorchDefinition.All, definition => definition.LightColor));
+        nodes.Lighting.Initialize(world, nodes.Renderer, nodes.Player, nodes.HandLight, resources.Clouds, palette);
 
         nodes.Player.Initialize(world, nodes.Terrain, resources.Dust);
         nodes.Player.ApplyAppearance(resources.Appearance);
         nodes.Map.Initialize(world, nodes.Player, Pause);
         var factory = new ItemFactory(resources.Items);
-        var placedObjects = new PlacedObjectFactory(nodes.Placements, resources.Items, factory, nodes.Lighting.PlacedLights);
+        var placedObjects = new PlacedObjectFactory();
+        PlacedTorch.Register(placedObjects, nodes.Placements, resources.Items, factory, nodes.Lighting.PlacedLights);
         nodes.Placements.Initialize(world, placedObjects);
-        _inventory.Initialize(nodes.Player.Equip, DefaultInventory.Create(factory),
+        _inventory.Initialize(nodes.Player, DefaultInventory.Create(factory),
             resources.Slot, resources.InventoryIcon);
         _input.Initialize(world, nodes.Player, _inventory);
     }

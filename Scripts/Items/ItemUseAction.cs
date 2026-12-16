@@ -13,12 +13,13 @@ public sealed class ItemUseAction
     public Vector2 Pivot { get; }
     public Vector2 HandPosition { get; }
     public bool RepeatWhileHeld { get; }
+    public bool RestartOnClick { get; }
     public float FrameRate { get; }
     public int FrameCount => _angles.Length;
 
     public ItemUseAction(ItemPose pose, bool repeatWhileHeld, float frameRate, float[] angles,
         Action<ItemUseContext>? completed = null, Vector2? pivot = null, Vector2? handPosition = null,
-        Func<ItemUseContext, bool>? tryBegin = null)
+        Func<ItemUseContext, bool>? tryBegin = null, bool restartOnClick = false)
     {
         if (!float.IsFinite(frameRate) || frameRate <= 0)
             throw new ArgumentOutOfRangeException(nameof(frameRate));
@@ -27,6 +28,7 @@ public sealed class ItemUseAction
         Pivot = pivot ?? new Vector2(-5, -3);
         HandPosition = handPosition ?? new Vector2(0, 7);
         RepeatWhileHeld = repeatWhileHeld;
+        RestartOnClick = restartOnClick;
         FrameRate = frameRate;
         _angles = angles;
         _completed = completed;

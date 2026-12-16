@@ -10,7 +10,7 @@ public partial class WorldLighting : CanvasLayer
     private World? _world;
     private SkyBackground _sky = null!;
 #if DEBUG
-    private TorchLight? _hand;
+    private ItemLight? _hand;
     private bool _showCenters;
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -31,7 +31,8 @@ public partial class WorldLighting : CanvasLayer
         _sky = GetNodeOrNull<SkyBackground>("Sky");
     }
 
-    public void Initialize(World world, CanvasItem terrain, CanvasItem player, TorchLight hand, CloudLayer[] cloudLayers)
+    public void Initialize(World world, CanvasItem terrain, CanvasItem player, ItemLight hand,
+        CloudLayer[] cloudLayers, LightPalette palette)
     {
         if (_sky == null)
             throw new InvalidOperationException("Missing Background/Sky");
@@ -43,11 +44,11 @@ public partial class WorldLighting : CanvasLayer
         _sky.Initialize(world, cloudLayers);
         PlacedLights = new PlacedLightMap();
         AddChild(PlacedLights);
-        PlacedLights.Initialize(_ambient);
+        PlacedLights.Initialize(_ambient, palette);
 #if DEBUG
         _hand = hand;
 #endif
-        hand.SetReceiver(_ambient, composite: false);
+        hand.SetReceiver(_ambient, composite: false, PlacedLights.Palette);
         terrain.Material = player.Material = _ambient;
         UpdateLighting(world, 0);
         _world = world;

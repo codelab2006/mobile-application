@@ -7,20 +7,22 @@ public partial class Player : CharacterBody2D
 {
     private readonly PlayerMovement _movement = new();
     private PlayerVisual _visual = null!;
-    private TorchLight _torchLight = null!;
+    private ItemLight _handLight = null!;
     private Vector2 _lightOffset;
     private PlayerDust _dust = null!;
     private CollisionShape2D? _collider;
     private PlayerCollision _collision = null!;
     private World _world = null!;
     private bool _arrowHeld;
-    private readonly ItemUsePlayback _playback = new();
-    private Item? _equipped;
+    private InventorySlots? _slots;
+    private PlayerItemUse _itemUse = null!;
+
+    public bool FacingLeft { get; private set; }
 
     public override void _Ready()
     {
         _visual = GetNodeOrNull<PlayerVisual>("Visual");
-        _torchLight = GetNodeOrNull<TorchLight>("TorchLight");
+        _handLight = GetNodeOrNull<ItemLight>("TorchLight");
         _dust = GetNodeOrNull<PlayerDust>("Dust");
         _collider = GetNodeOrNull<CollisionShape2D>("Collider");
         SetPhysicsProcess(false);
@@ -30,12 +32,13 @@ public partial class Player : CharacterBody2D
     {
         if (_collider is not { Disabled: false, Shape: RectangleShape2D shape })
             throw new InvalidOperationException("Player/Collider requires an enabled RectangleShape2D");
-        if (_visual == null || _torchLight == null || _dust == null)
+        if (_visual == null || _handLight == null || _dust == null)
             throw new InvalidOperationException("Missing Player Visual, TorchLight or Dust");
-        _torchLight.ValidateTexture();
-        _lightOffset = _torchLight.Position;
+        _handLight.ValidateTexture();
+        _lightOffset = _handLight.Position;
         _visual.ValidateParts();
         _world = world;
+        _itemUse = new PlayerItemUse(this, _visual, _handLight, world.CellSize);
         _collision = new PlayerCollision(this, shape, terrain, world, _movement.MaxSpeed);
         _dust.Initialize(dustTexture);
     }
@@ -45,78 +48,67 @@ public partial class Player : CharacterBody2D
         _visual.ApplyAppearance(appearance);
     }
 
+    public void ValidateEquipment(Item? item) => _handLight.ValidateSource(item as ILightSource);
+
+    public void BindInventory(InventorySlots slots)
+    {
+        if (_slots != null)
+            throw new InvalidOperationException("Player inventory already bound");
+        slots.BindEquipment(_itemUse.Equip);
+        _slots = slots;
+    }
+
+    // 绑定背包后，动作回调中的换装也必须同步当前快捷格。
     public void Equip(Item? item)
     {
-        _playback.Cancel();
-        _equipped = item;
-        _visual.Equip(item, _playback);
-        _torchLight.SetLightSource(item as ILightSource);
+        if (_slots == null)
+            _itemUse.Equip(item);
+        else
+            _slots.SetItem(0, _slots.Selected, item);
     }
 
     public bool TryPlace(IPlaceable item, Vector2I cell)
     {
         var player = (Vector2I)(Position / _world.CellSize).Floor();
-        return _world.Placement.TryPlace(item, cell, player, _visual.FlipH);
+        return _world.Placement.TryPlace(item, cell, player, FacingLeft);
     }
 
-    private void FaceTarget(Vector2 target)
+    public void FaceTarget(Vector2 target)
     {
-        if (Velocity.X == 0 && target.X != Position.X)
-            _visual.FlipH = target.X < Position.X;
-    }
-
-    public bool TryUseItem(Vector2 target, ItemActionSlot slot)
-    {
-        var action = _equipped?.GetAction(slot);
-        if (action == null || (_playback.Current != null && _playback.Current != action))
-            return false;
-
-        bool previous = _visual.FlipH;
-        FaceTarget(target);
-        if (_playback.Current != null)
-            return true;
-
-        if (!_playback.TryStart(action, UseContext(target)))
-        {
-            _visual.FlipH = previous;
-            return false;
-        }
-        _visual.RefreshPose();
-        return true;
-    }
-
-    public void HoldItem(Vector2 target, ItemActionSlot slot, bool clicked)
-    {
-        var action = _equipped?.GetAction(slot);
-        if (action == null || !action.RepeatWhileHeld)
+        if (Velocity.X != 0 || target.X == Position.X)
             return;
 
-        if (!clicked && !TryUseItem(target, slot))
-            return;
-        if (_playback.Current == action)
-            _playback.RequestUse(action, UseContext(target), held: true);
+        SetFacing(target.X < Position.X);
     }
 
-    private ItemUseContext UseContext(Vector2 target) =>
-        new(this, target, (Vector2I)(target / _world.CellSize).Floor());
+    private void SetFacing(bool left)
+    {
+        FacingLeft = left;
+        _visual.FlipH = left;
+    }
+
+    public bool TryUseItem(Vector2 target, ItemActionSlot slot) => _itemUse.TryUse(target, slot);
+
+    public void HoldItem(Vector2 target, ItemActionSlot slot, bool clicked) => _itemUse.Hold(target, slot, clicked);
 
     public override void _Process(double delta)
     {
-        if (_world == null || !_torchLight.Enabled)
+        if (_world == null || !_handLight.Enabled)
             return;
 
-        _torchLight.Position = new Vector2(_visual.FlipH ? -_lightOffset.X : _lightOffset.X, _lightOffset.Y);
-        _torchLight.UpdateLight(_world);
+        _handLight.Position = new Vector2(FacingLeft ? -_lightOffset.X : _lightOffset.X, _lightOffset.Y);
+        _handLight.UpdateLight(_world);
     }
 
     public bool OverlapsCell(Vector2I cell) => _collision.OverlapsCell(cell);
 
     public override void _PhysicsProcess(double delta)
     {
+        float direction = Input.GetAxis("move_left", "move_right");
         UpdatePixelStep();
         _collision.UpdateTerrain();
         float dt = (float)delta;
-        bool handChanged = _playback.Advance(dt);
+        bool handChanged = _itemUse.Advance(dt);
         var previousFeet = _collision.Feet;
         if (_arrowHeld)
         {
@@ -127,9 +119,12 @@ public partial class Player : CharacterBody2D
         }
 
         bool wasGrounded = _collision.HasSupport();
-        Velocity = _movement.NextVelocity(Velocity, Input.GetAxis("move_left", "move_right"),
+        Velocity = _movement.NextVelocity(Velocity, direction,
             wasGrounded, Input.IsActionPressed("jump"), Input.IsActionPressed("rise"), dt);
         _collision.Move(wasGrounded, dt);
+        // 顶墙时即使按住移动键，水平速度也可能为零，此时保留点击朝向。
+        if (Velocity.X != 0 && direction != 0)
+            SetFacing(direction < 0);
         _dust.Advance(dt, previousFeet, _collision.Feet, Mathf.Abs(Velocity.X),
             wasGrounded && IsOnFloor());
         float ratio = _movement.RunRatio(Velocity.X);

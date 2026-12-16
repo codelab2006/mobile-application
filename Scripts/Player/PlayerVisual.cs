@@ -89,9 +89,6 @@ public partial class PlayerVisual : Sprite2D
 
     public void UpdatePose(bool grounded, float horizontalSpeed, float speedRatio, float delta, bool handChanged)
     {
-        if (horizontalSpeed != 0)
-            FlipH = horizontalSpeed < 0;
-
         if (!grounded || horizontalSpeed == 0)
         {
             _phase = 0;

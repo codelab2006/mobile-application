@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace GameApplication;
@@ -9,6 +10,10 @@ public sealed class WorldPlacement
     private readonly World _world;
     private readonly int _range = 5;
     private readonly Dictionary<Vector2I, PlacedObject> _occupied = [];
+    private Func<PlacedObject, bool>? _prepare;
+    private Action<PlacedObject>? _rollback;
+    private bool _preparing;
+    private bool _requiresView;
 
     public event Action<PlacedObject>? Placed;
     public event Action<PlacedObject>? Removed;
@@ -19,10 +24,59 @@ public sealed class WorldPlacement
         _world.CellChanged += CheckSupport;
     }
 
+    // 纯规则世界允许直接提交。一旦接入显示层，脱离期间禁止新增占用。
+    public void BindView(Func<PlacedObject, bool> prepare, Action<PlacedObject> rollback)
+    {
+        if (_prepare != null || _preparing)
+            throw new InvalidOperationException("Placement view already bound or preparing");
+        _requiresView = true;
+        _prepare = prepare;
+        _rollback = rollback;
+        Removed += rollback;
+        _preparing = true;
+        try
+        {
+            // 恢复节点时同样禁止嵌套放置。初始化回调仍可编辑地形、移除支撑。
+            foreach (var placed in _occupied.Values.Distinct().ToArray())
+            {
+                var cell = placed.Bounds.Position;
+                if (GetAt(cell) != placed)
+                    continue;
+                if (!prepare(placed))
+                    throw new InvalidOperationException("Cannot restore placement view");
+                if (GetAt(cell) != placed || _prepare != prepare)
+                    rollback(placed);
+                if (_prepare != prepare)
+                    throw new InvalidOperationException("Placement view detached during restore");
+            }
+        }
+        catch
+        {
+            UnbindView(prepare);
+            throw;
+        }
+        finally
+        {
+            _preparing = false;
+        }
+    }
+
+    public void UnbindView(Func<PlacedObject, bool> prepare)
+    {
+        if (_prepare != prepare)
+            return;
+        Removed -= _rollback;
+        _prepare = null;
+        _rollback = null;
+    }
+
     public PlacedObject? GetAt(Vector2I cell) => _occupied.GetValueOrDefault(cell);
 
     public bool TryPlace(IPlaceable item, Vector2I target, Vector2I player, bool facingLeft)
     {
+        if (_preparing)
+            return false;
+
         var definition = item.Placement;
         var size = definition.Size;
         if (!_world.Contains(target.Y, target.X) || !_world.Contains(player.Y, player.X) ||
@@ -36,15 +90,25 @@ public sealed class WorldPlacement
         var bottom = solid ? target + Vector2I.Up : target;
         var left = solid ? target + Vector2I.Right : target;
         var right = solid ? target + Vector2I.Left : target;
-        return TrySide(AttachmentSide.Floor, bottom) ||
-            TrySide(first, facingLeft ? left : right) ||
-            TrySide(second, facingLeft ? right : left) ||
-            (!solid && TrySide(AttachmentSide.BackWall, target));
+        var placed = TrySide(AttachmentSide.Floor, bottom) ??
+            TrySide(first, facingLeft ? left : right) ??
+            TrySide(second, facingLeft ? right : left) ??
+            (solid ? null : TrySide(AttachmentSide.BackWall, target));
 
-        bool TrySide(AttachmentSide side, Vector2I anchor)
+        if (placed == null || !Prepare(placed, player))
+            return false;
+
+        var area = placed.Bounds;
+        for (int y = area.Position.Y; y < area.End.Y; y++)
+            for (int x = area.Position.X; x < area.End.X; x++)
+                _occupied.Add(new Vector2I(x, y), placed);
+        Placed?.Invoke(placed);
+        return true;
+
+        PlacedObject? TrySide(AttachmentSide side, Vector2I anchor)
         {
             if ((definition.AllowedSides & side) == 0)
-                return false;
+                return null;
 
             int offset = side switch
             {
@@ -53,15 +117,33 @@ public sealed class WorldPlacement
                 _ => (size.X - 1) / 2
             };
             var bounds = new Rect2I(anchor - new Vector2I(offset, size.Y - 1), size);
-            if (!CanPlace(bounds, side, player))
+            return CanPlace(bounds, side, player) ? new PlacedObject(item, bounds, side) : null;
+        }
+    }
+
+    private bool Prepare(PlacedObject placed, Vector2I player)
+    {
+        var prepare = _prepare;
+        if (prepare == null)
+            return !_requiresView;
+
+        var rollback = _rollback;
+        _preparing = true;
+        try
+        {
+            if (!prepare(placed))
                 return false;
 
-            var placed = new PlacedObject(item, bounds, side);
-            for (int y = bounds.Position.Y; y < bounds.End.Y; y++)
-                for (int x = bounds.Position.X; x < bounds.End.X; x++)
-                    _occupied.Add(new Vector2I(x, y), placed);
-            Placed?.Invoke(placed);
-            return true;
+            // 初始化期间可能修改支撑、填入实体或移除显示层。只提交原先选中的位置。
+            if (_prepare == prepare && CanPlace(placed.Bounds, placed.Side, player))
+                return true;
+
+            rollback?.Invoke(placed);
+            return false;
+        }
+        finally
+        {
+            _preparing = false;
         }
     }
 

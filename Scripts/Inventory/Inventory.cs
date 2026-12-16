@@ -36,17 +36,22 @@ public partial class Inventory : Control
         UpdateSize();
     }
 
-    public void Initialize(Action<Item?> equip, Item?[][] rows, Texture2D slot, Texture2D icon)
+    public void Initialize(Player player, Item?[][] rows, Texture2D slot, Texture2D icon)
     {
         if (_toggle == null || _draggedItem == null)
             throw new InvalidOperationException("Missing Inventory/Toggle or Inventory/DraggedItem");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows.Length, _rows);
         foreach (var row in rows)
+        {
             ArgumentOutOfRangeException.ThrowIfGreaterThan(row.Length, _input.Columns);
+            foreach (var item in row)
+                player.ValidateEquipment(item);
+        }
 
         _slot = slot;
         _toggle.TextureNormal = icon;
-        _slots.EquipmentChanged += equip;
+        player.BindInventory(_slots);
+        _slots.EquipmentChanged += _ => QueueRedraw();
         for (int row = 0; row < rows.Length; row++)
         {
             for (int column = 0; column < rows[row].Length; column++)
