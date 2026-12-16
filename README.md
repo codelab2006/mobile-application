@@ -8,40 +8,40 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.20
 
-- 按 `6` 装备[大生命药瓶](Items/HealthPotion.cs)，左键点击世界饮用一次，按住不会连续饮用。饮用动作共 3 帧，每秒 18 帧。切换装备会中断动作，打开地图会暂停。与原项目一致，动作完成后仅输出日志，不恢复生命值或扣除药瓶。
+- 按 `6` 装备[大生命药瓶](Scripts/Items/HealthPotion.cs)，左键点击世界饮用一次，按住不会连续饮用。饮用动作共 3 帧，每秒 18 帧。切换装备会中断动作，打开地图会暂停。与原项目一致，动作完成后仅输出日志，不恢复生命值或扣除药瓶。
 - [药瓶图集](Assets/Items/health-potions.png) 包含小、中、大三种规格。背包图标按规格显示，手持和饮用统一使用小瓶贴图。
-- 按 `2` 装备[铁镐](Items/Pickaxe.cs)，按 `4` 装备[铁锤](Items/Hammer.cs)。左键挥动，按住可连续挥动。两种工具只播放动画，不判定命中，也不改变地形。
-- 按 `5` 手持黄色[火把](Items/Torch.cs)。蓝色火把在背包第二排第一格，展开背包后可换入快捷栏。两种火把均可左键挥动，按住可连续挥动。站立、跑动、腾空和挥动时火焰持续播放 4 帧动画，每帧 0.18 秒。打开地图时暂停，拿起或换下当前火把时熄灯。暂不支持放置。
-- [手持光源](TorchLight.cs) 使用 Godot 的 `PointLight2D`，照明半径为 160 个世界单位。光心相对角色的偏移固定，随朝向左右翻转。距离衰减由点光源控制，[TorchMask](TorchMask.cs) 单独计算地形遮挡。背景墙透光，火光绕过墙角时不额外降低亮度。火光沿八个方向传播，每条路径累计最多穿过 5 格实心墙。封闭墙体同样逐格减弱火光，穿墙后仍能照亮半径内的空间，进入第 6 格实体时火光归零。
+- 按 `2` 装备[铁镐](Scripts/Items/Pickaxe.cs)，按 `4` 装备[铁锤](Scripts/Items/Hammer.cs)。左键挥动，按住可连续挥动。两种工具只播放动画，不判定命中，也不改变地形。
+- 按 `5` 手持黄色[火把](Scripts/Items/Torch.cs)。蓝色火把在背包第二排第一格，展开背包后可换入快捷栏。两种火把均可左键挥动，按住可连续挥动。站立、跑动、腾空和挥动时火焰持续播放 4 帧动画，每帧 0.18 秒。打开地图时暂停，拿起或换下当前火把时熄灯。暂不支持放置。
+- [手持光源](Scripts/Lighting/TorchLight.cs) 使用 Godot 的 `PointLight2D`，照明半径为 160 个世界单位。光心相对角色的偏移固定，随朝向左右翻转。距离衰减由点光源控制，[TorchMask](Scripts/Lighting/TorchMask.cs) 单独计算地形遮挡。背景墙透光，火光绕过墙角时不额外降低亮度。火光沿八个方向传播，每条路径累计最多穿过 5 格实心墙。封闭墙体同样逐格减弱火光，穿墙后仍能照亮半径内的空间，进入第 6 格实体时火光归零。
 
 ### v0.0.19
 
-- 地面跑动速度达到每秒 240 个世界单位后，每跑 10 个单位，脚后扬起两团[灰尘](PlayerDust.cs)。灰尘向后上方飘散，随环境光变暗。停下或腾空后不再扬尘，已有灰尘逐渐消散。灰尘池最多保留 64 团，高速跑动时会提前回收最老的灰尘。打开地图时灰尘暂停。
+- 地面跑动速度达到每秒 240 个世界单位后，每跑 10 个单位，脚后扬起两团[灰尘](Scripts/Player/PlayerDust.cs)。灰尘向后上方飘散，随环境光变暗。停下或腾空后不再扬尘，已有灰尘逐渐消散。灰尘池最多保留 64 团，高速跑动时会提前回收最老的灰尘。打开地图时灰尘暂停。
 
 ### v0.0.18
 
-- 快捷栏第 3 格新增铁斧。按 `3` 装备，左键挥动，按住可连续播放。铁斧使用独立的握持位置和尺寸，目前不判定命中，也不改变地形。
+- 快捷栏第 3 格新增铁斧。按 `3` 装备，左键挥动，按住可连续播放。铁斧的握姿和尺寸可单独配置，当前与铁镐、铁锤共用默认值，目前不判定命中，也不改变地形。
 
 ### v0.0.17
 
 - 第一格默认放置一把铁剑。收起时点击未选中的快捷格可切换装备，点击已选中的格子可拿起或放回道具。展开后可直接操作任意格子。拿起后图标跟随鼠标，再点击目标格可放下或交换道具。
-- [装备动画](PlayerEquipment.cs) 随待机和跑动切换握姿，普通跳跃时收起。左键点击世界播放 6 帧挥动动画，按住可连续播放。鼠标移入背包时，当前挥动会播完，保持按住并移回世界后可继续连用。静止时朝向点击位置，移动时朝向行进方向。挥动和饮用期间仍可转身，重复点击不会重启动作或改变本次动作记录的目标。当前只播放动画，不造成伤害或改变地形。
+- [装备动画](Scripts/Player/PlayerEquipment.cs) 随待机和跑动切换握姿，普通跳跃时收起。左键点击世界播放 6 帧挥动动画，按住时每次挥动结束后直接进入下一次挥动的首帧，中间不切回待机姿势。鼠标移入背包时，当前挥动会播完，保持按住并移回世界后可继续连用。静止时朝向点击位置，移动时朝向行进方向。挥动和饮用期间仍可转身，重复点击不会重启动作或改变本次动作记录的目标。同一物理帧内多次点击时，取与最终装备匹配的首次有效点击作为目标，静止时朝向最后一次有效点击的位置。当前只播放动画，不造成伤害或改变地形。
 - 切换装备会中断当前动作。打开地图会暂停动作，关图后继续播放剩余部分，需再次按下左键才能开始下一次动作。拿起道具时不能操作世界。
 - `F7` 切换地形编辑模式，默认关闭。开启后，鼠标左键逐层添加地块，右键逐层移除地块。
 
 ### v0.0.16
 
-- [道具栏](Inventory.cs) 默认显示第一排 10 格快捷栏，选中第一格。按 `~` 所在键或点击右侧背包图标，展开或收起全部 60 格。
+- [道具栏](Scripts/Inventory/Inventory.cs) 默认显示第一排 10 格快捷栏，选中第一格。按 `~` 所在键或点击右侧背包图标，展开或收起全部 60 格。
 - 按 `1`～`9`、`0` 或滚动鼠标滚轮切换快捷格，`0` 对应第十格。按滚轮实际幅度切换，向上选前一格，向下选后一格，首尾循环。小数位移可跨物理帧累计，暂停或应用失焦时清空。每个物理帧先取数字键对应的最右格，再累计滚轮位移，最后依次处理槽位点击。只有点击世界时的道具与最终装备一致，才会触发道具动作。
 - 点击道具栏不会编辑地形。`Ctrl` + 滚轮仍用于相机缩放。世界地图打开时道具栏不接收输入。
 
 ### v0.0.15
 
-- 按 `F10` 将[主相机](WorldCamera.cs)固定在世界中心，再按一次恢复跟随玩家。固定期间角色仍可移动，`Ctrl` + 滚轮仍可缩放，切换时保留倍率。打开地图时不响应 `F10`。
+- 按 `F10` 将[主相机](Scripts/World/WorldCamera.cs)固定在世界中心，再按一次恢复跟随玩家。固定期间角色仍可移动，`Ctrl` + 滚轮仍可缩放，切换时保留倍率。打开地图时不响应 `F10`。
 
 ### v0.0.14
 
-- [五层云](CloudLayer.cs) 从远到近绘制在日月前方、地形后方。每层独立计算尺寸和双轴视差，共用世界相机滚动进度，云朵大小不随世界相机缩放变化。下表以 1600 × 960 的逻辑视口为例。
+- [五层云](Scripts/Sky/CloudLayer.cs) 从远到近绘制在日月前方、地形后方。每层独立计算尺寸和双轴视差，共用世界相机滚动进度，云朵大小不随世界相机缩放变化。下表以 1600 × 960 的逻辑视口为例。
 
 | 云层 | 视口倍率 | 层尺寸 | 初始数量 | 向右漂移速度（像素/秒） |
 | --- | --- | --- | --- | --- |
@@ -55,9 +55,9 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.13
 
-- 按 `M` 开关[世界地图](WorldMap.cs)，也可按 `Esc` 关闭。打开时暂停角色、昼夜和地形编辑，关图后恢复。地图会保留上次的缩放和查看位置。
-- 滚轮以鼠标位置为中心缩放，每格调整为原来的 1.25 倍或其倒数，从全图概览到每格 12 像素。按住左键拖动平移，同帧滚轮优先。地图能完整显示的方向自动居中。[MapView](MapView.cs) 负责缩放、平移、边界和坐标转换。
-- 金色方块标记玩家，黑色表示未探索。玩家移动时以所在格为中心，向上下左右各揭开 7 格，覆盖 15 × 15 格区域，探索记录保留至本次游戏结束。[地图区块](MapTerrain.cs) 按需创建，每格对应一个纹理像素，已探索区域会同步地形编辑。
+- 按 `M` 开关[世界地图](Scripts/Map/WorldMap.cs)，也可按 `Esc` 关闭。打开时暂停角色、昼夜和地形编辑，关图后恢复。地图会保留上次的缩放和查看位置。
+- 滚轮以鼠标位置为中心缩放，每格调整为原来的 1.25 倍或其倒数，从全图概览到每格 12 像素。按住左键拖动平移，同帧滚轮优先。地图能完整显示的方向自动居中。[MapView](Scripts/Map/MapView.cs) 负责缩放、平移、边界和坐标转换。
+- 金色方块标记玩家，黑色表示未探索。玩家移动时以所在格为中心，向上下左右各揭开 7 格，覆盖 15 × 15 格区域，探索记录保留至本次游戏结束。[地图区块](Scripts/Map/MapTerrain.cs) 按需创建，每格对应一个纹理像素，已探索区域会同步地形编辑。
 
 ### v0.0.12
 
@@ -65,20 +65,20 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.11
 
-- [天空层](SkyBackground.cs) 保持世界宽高比，宽高均至少为逻辑视口的两倍。默认视口为 1600 × 960，天空为 6720 × 1920，地平线位于 Y = 960。天空按世界相机在两轴上的滚动进度产生视差，日月大小不随世界相机缩放变化。
-- [太阳](Sun.gdshader) 在 04:30 升起、19:30 落下，[月亮](Moon.gdshader) 从 19:30 运行到次日 04:30。两者沿横跨整个天空的半椭圆升落，最高点距地平线的高度为地平线 Y 坐标的 70%。日月随高度变色，升落时淡入淡出，受地形遮挡。站在出生点时，正午的太阳和午夜的月亮位于屏幕上方，向上飞行可看到它们。
+- [天空层](Scripts/Sky/SkyBackground.cs) 保持世界宽高比，宽高均至少为逻辑视口的两倍。默认视口为 1600 × 960，天空为 6720 × 1920，地平线位于 Y = 960。天空按世界相机在两轴上的滚动进度产生视差，日月大小不随世界相机缩放变化。
+- [太阳](Shaders/Sun.gdshader) 在 04:30 升起、19:30 落下，[月亮](Shaders/Moon.gdshader) 从 19:30 运行到次日 04:30。两者沿横跨整个天空的半椭圆升落，最高点距地平线的高度为地平线 Y 坐标的 70%。日月随高度变色，升落时淡入淡出，受地形遮挡。站在出生点时，正午的太阳和午夜的月亮位于屏幕上方，向上飞行可看到它们。
 
 ### v0.0.10
 
-- [昼夜循环](DayNightCycle.cs) 从早上 6 点开始，每 24 秒未暂停的游戏时间完成一轮。天空与地平线平滑变色。环境光从凌晨 3 点开始增强，9 点至 15 点最亮，21 点至次日凌晨 3 点降至零。夜间保留深蓝色天空，未受火光照亮的角色和地形呈黑色剪影。
-- [环境光](WorldLighting.cs) 同时影响角色和地形，调试网格与界面保持原亮度。[地形光照](AmbientLightMap.cs) 从接触空气的地块向周围八个方向传播，FG 比背景墙衰减更快。挖掘和建造会更新光照。
+- [昼夜循环](Scripts/Sky/DayNightCycle.cs) 从早上 6 点开始，每 24 秒未暂停的游戏时间完成一轮。天空与地平线平滑变色。环境光从凌晨 3 点开始增强，9 点至 15 点最亮，21 点至次日凌晨 3 点降至零。夜间保留深蓝色天空，未受火光照亮的角色和地形呈黑色剪影。
+- [环境光](Scripts/Lighting/WorldLighting.cs) 同时影响角色和地形，调试网格与界面保持原亮度。[地形光照](Scripts/Lighting/AmbientLightMap.cs) 从接触空气的地块向周围八个方向传播，FG 比背景墙衰减更快。挖掘和建造会更新光照。
 
 ### v0.0.9
 
-- [Player](Player.tscn) 使用 `CharacterBody2D` 和 23 × 53 的矩形碰撞体。[PlayerVisual](PlayerVisual.cs) 以各部件的整数像素中心为基准，将头、躯干、双手和双腿绘制到单层 140 × 140 的透明 `SubViewport`，再显示合成纹理。待机和腾空使用固定姿势，跑动使用 8 帧循环，随速度从每秒 16 帧加快至 24 帧。
-- [PlayerAppearance](PlayerAppearance.cs) 组合头、躯干、普通手臂、跑动手臂和腿部贴图。调用 `Player.ApplyAppearance()` 可在运行时切换整套外观，保留当前动作和朝向。
-- [Player](Player.cs) 使用固定物理帧处理碰撞，由 [PlayerMovement](PlayerMovement.cs) 计算速度。起步速度为 50，水平加速度为 100，重力加速度为 600，起跳速度为 360。水平和竖直速度分别限制在每秒 800 个世界单位以内。
-- [地形碰撞](TerrainCollision.cs) 只检测玩家附近的 FG 实体和世界边界。头顶有足够空间时可以自动迈上一格高的台阶。无法在玩家体内放置 FG，移除脚下的全部支撑后会下落，同一物理帧也无法从已移除的地块起跳。
+- [Player](Scenes/Player.tscn) 使用 `CharacterBody2D` 和 23 × 53 的矩形碰撞体。[PlayerVisual](Scripts/Player/PlayerVisual.cs) 以各部件的整数像素中心为基准，将头、躯干、双手和双腿绘制到单层 140 × 140 的透明 `SubViewport`，再显示合成纹理。待机和腾空使用固定姿势，跑动使用 8 帧循环，随速度从每秒 16 帧加快至 24 帧。
+- [PlayerAppearance](Scripts/Player/PlayerAppearance.cs) 组合头、躯干、普通手臂、跑动手臂和腿部贴图。调用 `Player.ApplyAppearance()` 可在运行时切换整套外观，保留当前动作和朝向。
+- [Player](Scripts/Player/Player.cs) 使用固定物理帧处理碰撞，由 [PlayerMovement](Scripts/Player/PlayerMovement.cs) 计算速度。起步速度为 50，水平加速度为 100，重力加速度为 600，起跳时向上增加 360 的速度，同一物理帧仍叠加重力和按住 W 时的向上加速度。水平和竖直速度分别限制在每秒 800 个世界单位以内。
+- [PlayerCollision](Scripts/Player/PlayerCollision.cs) 负责支撑复查、台阶和移动碰撞。[TerrainCollision](Scripts/Terrain/TerrainCollision.cs) 只为玩家附近的 FG 实体和世界边界启用碰撞体。初始化时根据角色尺寸、速度上限、物理帧率、台阶高度和碰撞边距计算覆盖范围。头顶有足够空间时可以自动迈上一格高的台阶。无法在玩家体内放置 FG，移除脚下的全部支撑后会下落，同一物理帧也无法从已移除的地块起跳。下落时编辑远处地形不会让角色提前起跳。
 
 | 按键 | 操作 |
 | --- | --- |
@@ -91,22 +91,22 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 - 按 `F7` 开启地形编辑后，左键点击同一空格依次添加 SBG（深灰褐色）、BG（泥土）、FG（泥土）。再点一次，前景泥土替换为石块。已有的前景泥土也可直接点成石块。前景图集的下一格没有已定义材料时，点击无效。
 - 每次点击只改变一层，按住鼠标不会连续编辑。右键按 FG、BG、SBG 的顺序移除，右键点击石块直接移除前景。清除 SBG 后显示天空，地下同样适用。
-- [World](World.cs) 的 `TryAddLayer` 和 `TryRemoveLayer` 通过 [TerrainLayer](TerrainLayer.cs) 传入或取回单层材料，只有操作成功才通知订阅方。[WorldUnit](WorldUnit.cs) 仍保存完整的三层数据。BG 和 FG 均可指定泥土或石块。例如，已有 SBG 和 BG 时可调用 `world.TryAddLayer(row, column, TerrainLayer.Foreground(UnitFG.Stone))`。
+- [World](Scripts/World/World.cs) 的 `TryAddLayer` 和 `TryRemoveLayer` 通过 [TerrainLayer](Scripts/Terrain/TerrainLayer.cs) 传入或取回单层材料，只有操作成功才通知订阅方。[WorldUnit](Scripts/World/WorldUnit.cs) 仍保存完整的三层数据。BG 和 FG 均可指定泥土或石块。例如，已有 SBG 和 BG 时可调用 `world.TryAddLayer(row, column, TerrainLayer.Foreground(UnitFG.Stone))`。
 
 ### v0.0.7
 
-- [Game](Game.tscn) 中的 `Player` 出生在世界水平中心、地表上方 5 格。子节点 `Camera2D` 跟随玩家，地形按相机视野绘制。
+- [Game](Scenes/Game.tscn) 中的 `Player` 出生在世界水平中心、地表上方 5 格。子节点 `Camera2D` 跟随玩家，地形按相机视野绘制。
 - 相机根据世界宽高限制视野。视野抵达地图边缘时，相机停止向外移动，玩家可以偏离画面中心。
 
 ### v0.0.6
 
-- [WorldRenderer](WorldRenderer.cs) 使用 [地形图集](Assets/Terrain) 按 SBG、BG、FG 顺序绘制可见地块。每格占 16 × 16 个世界单位，两个背景层向四周各延伸 4 个单位。
-- [TerrainMaterials](TerrainMaterials.cs) 定义材料的图集位置、地图颜色、实体属性和环境光衰减。[前景图集](Assets/Terrain/world-fg-units.png) 每格 48 × 48 像素，索引 0 为空，1 为泥土，2 为石块。[TerrainAtlases](TerrainAtlases.cs) 加载时检查所有材料的图块范围和有效像素。
+- [WorldRenderer](Scripts/World/WorldRenderer.cs) 使用 [地形图集](Assets/Terrain) 按 SBG、BG、FG 顺序绘制可见地块。每格占 16 × 16 个世界单位，两个背景层向四周各延伸 4 个单位。
+- [TerrainMaterials](Scripts/Terrain/TerrainMaterials.cs) 定义材料的图集位置、地图颜色、实体属性和环境光衰减。[前景图集](Assets/Terrain/world-fg-units.png) 每格 48 × 48 像素，索引 0 为空，1 为泥土，2 为石块。[TerrainAtlases](Scripts/Terrain/TerrainAtlases.cs) 加载时检查所有材料的图块范围和有效像素。
 - 世界初始化完成后，每帧根据相机视野计算绘制范围并重绘可见地块，相机静止时也会刷新。
 
 ### v0.0.5
 
-- [World](World.cs) 生成 1200 行、4200 列的地图，按 `world[行, 列]` 读取 [WorldUnit](WorldUnit.cs)，行列均从 0 开始。
+- [World](Scripts/World/World.cs) 生成 1200 行、4200 列的地图，按 `world[行, 列]` 读取 [WorldUnit](Scripts/World/WorldUnit.cs)，行列均从 0 开始。
 
 | 行号 | SBG | BG | FG |
 | --- | --- | --- | --- |
@@ -119,20 +119,21 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.3
 
-- [Game](Game.cs) 通过 [GameResources](GameResources.cs) 并行加载 SBG、BG、FG 三张地形图集、五张默认角色贴图、灰尘贴图、五张云图集、背包格子与开关图标和[道具资源](Items/ItemResources.cs)，显示「Loading resources...」。全部加载成功后才在后台创建 `World`，提示切换为「Creating world...」。加载期间使用全屏黑色背景，所有模块初始化且世界首帧绘制完成后，统一启用物理处理、输入和背包显示，再隐藏加载层。初始化失败时保持游戏禁用，保留遮挡并显示「Failed to load the game.」。游戏场景无法打开时，主菜单显示相同提示。
-- [ItemResources](Items/ItemResources.cs) 按 `ItemAtlas` 对应的路径并行加载道具图集和共用手部贴图，[ItemFactory](Items/ItemFactory.cs) 创建道具实例，[DefaultInventory](Items/DefaultInventory.cs) 配置初始槽位。道具图集默认每帧 32 × 32，也可以指定帧尺寸。
-- [Item](Items/Item.cs) 保存显示配置，具体道具通过 `UseAction` 提供动作，默认无动作。[火把](Items/Torch.cs) 还通过 [ILightSource](Items/ILightSource.cs) 提供光色。
-- [ItemUseAction](Items/ItemUseAction.cs) 定义动作姿势、逐帧角度、帧率、长按规则和完成回调。Player 持有并推进 [ItemUsePlayback](Items/ItemUsePlayback.cs)，自然结束时将 [ItemUseContext](Items/ItemUseContext.cs) 中的使用者、起始目标坐标和目标格传给回调。换装取消时不触发回调。角色外观与装备节点只读取动作进度。
-- [Game](Game.cs) 在每个物理帧先结算道具栏，再由 [WorldInput](WorldInput.cs) 处理地形编辑和道具使用。[WorldCamera](WorldCamera.cs) 管理相机边界、固定和缩放。
+- [Game](Scripts/App/Game.cs) 通过 [GameResources](Scripts/App/GameResources.cs) 并行加载 SBG、BG、FG 三张地形图集、五张默认角色贴图、灰尘贴图、五张云图集、背包格子与开关图标和[道具资源](Scripts/Items/ItemResources.cs)，显示「Loading resources...」。全部加载成功后才在后台创建 `World`，提示切换为「Creating world...」。加载期间使用全屏黑色背景，所有模块初始化且世界首帧绘制完成后，统一启用物理处理、输入和背包显示，再隐藏加载层。启动前检查角色碰撞体、外观部件、装备、火把光源纹理、背包和天空节点。初始化失败时保持游戏禁用，保留遮挡并显示「Failed to load the game.」。游戏场景无法打开时，主菜单显示相同提示。
+- [ItemResources](Scripts/Items/ItemResources.cs) 按 `ItemAtlas` 对应的路径并行加载道具图集和共用手部贴图，[ItemFactory](Scripts/Items/ItemFactory.cs) 创建道具实例，[DefaultInventory](Scripts/Inventory/DefaultInventory.cs) 配置初始槽位。道具图集默认每帧 32 × 32，也可以指定帧尺寸。创建道具时统一检查图标和动画所需的行列是否在图集范围内。
+- [SwingToolDefinition](Scripts/Items/SwingToolDefinition.cs) 配置铁剑、铁镐、铁斧和铁锤的图集、行号、帧尺寸、缩放、待机握姿、跑动握姿和挥动姿势。复用已有图集时，可以直接调用 `factory.CreateSwingTool(new SwingToolDefinition(ItemAtlas.Axes, row: 1, scale: 1.2f))` 创建第二行的变体，无需新增子类。
+- [Item](Scripts/Items/Item.cs) 保存显示配置，具体道具通过 `UseAction` 提供动作，默认无动作。[火把](Scripts/Items/Torch.cs) 还通过 [ILightSource](Scripts/Items/ILightSource.cs) 提供光色。
+- [ItemUseAction](Scripts/Items/ItemUseAction.cs) 定义动作旋转中心、手部位置、道具姿势、逐帧角度、帧率、长按规则和完成回调。Player 持有并推进 [ItemUsePlayback](Scripts/Items/ItemUsePlayback.cs)，自然结束时将 [ItemUseContext](Scripts/Items/ItemUseContext.cs) 中的使用者、起始目标坐标和目标格传给回调。换装取消时不触发回调。连用请求只在当前物理帧有效，松键、移入背包或应用失焦后，当前动作播完即停止。角色外观与装备节点只读取动作进度。
+- [Game](Scripts/App/Game.cs) 在每个物理帧先结算道具栏，再由 [WorldInput](Scripts/Input/WorldInput.cs) 处理地形编辑和道具使用。[WorldCamera](Scripts/World/WorldCamera.cs) 管理相机边界、固定和缩放。
 
 ### v0.0.2
 
-- [Main](Main.tscn) 使用 [Godot 图标](icon.svg) 作为临时 Logo，淡入 0.5 秒、停留 0.8 秒、淡出 0.3 秒，约 1.6 秒后自动进入 [Menu](Menu.tscn)。
-- 在横屏主菜单点击「Start Game」进入 [Game](Game.tscn)，点击「Exit」关闭游戏。
+- [Main](Scenes/Main.tscn) 使用 [Godot 图标](icon.svg) 作为临时 Logo，淡入 0.5 秒、停留 0.8 秒、淡出 0.3 秒，约 1.6 秒后自动进入 [Menu](Scenes/Menu.tscn)。
+- 在横屏主菜单点击「Start Game」进入 [Game](Scenes/Game.tscn)，点击「Exit」关闭游戏。
 
 ### v0.0.1
 
-- 新增 [Main.tscn](Main.tscn) 主场景，使用 `Node2D` 作为根节点，命名为 `Main`。
+- 新增 [Main.tscn](Scenes/Main.tscn) 主场景，使用 `Node2D` 作为根节点，命名为 `Main`。
 - 在 [project.godot](project.godot) 中将 `Main` 设为默认启动场景，按 `F5` 即可从该场景启动游戏。
 
 ## 显示配置
@@ -140,6 +141,14 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 - **横屏玩法**　手机端固定为横屏（Landscape），设计分辨率为 1600 × 960（5:3）。桌面独立窗口默认以 1600 × 960 启动。
 - **屏幕适配**　采用 `canvas_items` 缩放模式和 `expand` 宽高比策略。屏幕比例与设计比例不同时，保持画面比例，在较宽或较高的方向扩展可视区域。
 - **渲染**　桌面端和移动端均使用 GL Compatibility 渲染器。
+
+## 项目目录
+
+- [Scripts](Scripts/) 按功能组织 C# 代码。[App](Scripts/App/) 包含启动、菜单、游戏初始化和资源加载。
+- [World](Scripts/World/)、[Terrain](Scripts/Terrain/)、[Sky](Scripts/Sky/) 和 [Lighting](Scripts/Lighting/) 负责世界、地形、天空和光照。
+- [Player](Scripts/Player/)、[Items](Scripts/Items/)、[Inventory](Scripts/Inventory/)、[Input](Scripts/Input/) 和 [Map](Scripts/Map/) 分别负责角色、道具、背包、输入和地图。
+- [Scenes](Scenes/) 存放游戏场景，入口为 [Main.tscn](Scenes/Main.tscn)。[Shaders](Shaders/) 存放着色器。
+- [Assets](Assets/) 存放美术资源，[i18n](i18n/) 存放翻译，[Tests](Tests/) 存放测试场景、脚本和运行工具。
 
 ## 快速开始
 
@@ -168,7 +177,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 - **火把光心**　调试构建按 `P` 开关光心标记，默认关闭。手持火把时，黑边红点标出实际光源中心，换下火把后隐藏。
 - **天空调试**　调试构建按 `F4` 切换天空和五层云的边框、地平线及云朵调试色，默认关闭，独立于 `F3`。天空用白色，云层从远到近依次用红、黄、蓝、橙、青。地表附近多条地平线会重叠，按住 `W` 升空可观察它们分离。
-- **碰撞调试**　调试构建进入游戏后默认隐藏碰撞网格，按 `F3` 切换。细线标出最近一次物理更新检查的 5 列 × 7 行，青色填充表示已启用碰撞体的 FG 地块和世界边界。
+- **碰撞调试**　调试构建进入游戏后默认隐藏碰撞网格，按 `F3` 切换。细线标出最近一次物理更新检查的区域（默认 5 列 × 7 行），青色填充表示已启用碰撞体的 FG 地块和世界边界。
 - **单个场景**　创建并保存场景后，按 `F6` 运行当前场景。
 - **运行项目**　按 `F5` 从 `Main` 场景启动。启动动画结束后显示主菜单。点击「Start Game」进入游戏，初始化完成后可看到角色落在泥土地形上，按 `F8` 停止调试。
 - **C# 构建**　首次运行前，在项目根目录运行 `dotnet build`（默认使用 `Debug`）。导出用的程序集可通过 `dotnet build -c ExportDebug` 或 `dotnet build -c ExportRelease` 构建。解决方案中的 `Release` 映射到 `ExportRelease`。
@@ -188,15 +197,15 @@ Godot 自动翻译按钮和标签的文本。新增界面文字时，在 [英文
 
 Linux 下完成资源导入后，在项目根目录运行 `bash Tests/run.sh`。默认使用 `./godot`，也可通过 `GODOT_BIN` 指定 Godot 4.8 .NET 可执行文件。
 
-脚本构建 Debug 工程，以 1600 × 960、固定 60 帧运行 [核心规则测试场景](Tests/CoreRules.tscn)。游戏输入由独立的 `SubViewport` 接收，避免桌面鼠标位置影响长按测试。测试失败时返回非零退出码。
+脚本构建 Debug 工程，在无头模式下以 1600 × 960、固定 60 帧运行 [核心规则测试场景](Tests/CoreRules.tscn)。游戏输入由独立的 `SubViewport` 接收。无头模式隔离桌面焦点变化，测试主动发送失焦通知检查长按清理。测试失败时返回非零退出码。
 
-- [基础规则](Tests/CoreRules.cs) 覆盖昼夜、地块通知、背包交换、动作目标、换装、地图暂停、长按时进出背包和手持照明。
-- [输入](Tests/CoreRules.Input.cs) 覆盖多格和小数滚轮、同帧按键与槽位点击、动作中转身、相机和地图缩放锚点。
-- [物理与灰尘](Tests/CoreRules.Physics.cs) 覆盖支撑变化、微调离开平台、台阶、头顶空间、高速碰撞、世界四边和灰尘池复用。
+- [基础规则](Tests/CoreRules.cs) 覆盖工具默认配置和变体、道具图集越界、昼夜、地块通知、背包交换、动作目标、换装、地图暂停、连续挥动衔接、长按时进出背包和手持照明。
+- [输入](Tests/CoreRules.Input.cs) 覆盖多格和小数滚轮、同帧按键与槽位点击、连续点击的目标和朝向、动作中转身、相机和地图缩放锚点。
+- [物理与灰尘](Tests/CoreRules.Physics.cs) 覆盖起跳速度增量、不同角色宽度的碰撞范围、落地前编辑地形、支撑变化、微调离开平台、台阶、头顶空间、高速碰撞、世界四边和灰尘池复用。
 - [地形与光照](Tests/CoreRules.Terrain.cs) 覆盖材料放置与回收、透明图块校验、地图缩放边界、探索和编辑同步、火光穿墙与绕墙。
-- 在临时副本中分别模拟两张背包贴图、前景地形图集、火把图集、月亮 Shader、玩家场景、WorldInput 节点和游戏场景缺失，检查失败提示与输入禁用状态。
+- 在临时副本中分别模拟两张背包贴图、前景地形图集、火把图集、月亮 Shader、玩家场景、游戏场景及必要子节点缺失，以及火把光源纹理缺失、火把和药瓶图集尺寸不足、碰撞形状为空或类型错误，检查失败提示与输入禁用状态。
 
-有桌面图形环境时，运行 `./godot --fixed-fps 60 res://Tests/CoreRules.tscn` 可额外读取渲染后的像素，验证石块覆盖泥土。
+有桌面图形环境时，运行 `./godot --fixed-fps 60 res://Tests/CoreRules.tscn` 单独运行地形渲染测试，读取实际像素验证石块覆盖泥土。完整规则和输入回归通过 `bash Tests/run.sh` 运行。
 
 ### README 维护
 

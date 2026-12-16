@@ -34,12 +34,26 @@ public partial class CoreRules
 
     private async Task TestPhysics()
     {
+        var movement = new PlayerMovement();
+        float dt = 1f / 60;
+        Check(movement.NextVelocity(Vector2.Zero, 0, true, true, false, dt).Y == -350 &&
+            movement.NextVelocity(Vector2.Zero, 0, true, false, true, dt).Y == -365, "Jump adds speed after gravity");
         var world = new World();
         var terrain = new TerrainCollision();
-        var player = GD.Load<PackedScene>("res://Player.tscn").Instantiate<Player>();
+        var player = GD.Load<PackedScene>("res://Scenes/Player.tscn").Instantiate<Player>();
         AddChild(terrain);
         AddChild(player);
         player.Initialize(world, terrain, GD.Load<Texture2D>("res://Assets/Effects/dust-puff.png"));
+
+        Check(terrain.GetShapeOwners().Length == 35, "Default collision coverage");
+        using (var wide = new RectangleShape2D { Size = new Vector2(64, 53) })
+        {
+            var expanded = new TerrainCollision();
+            AddChild(expanded);
+            _ = new PlayerCollision(player, wide, expanded, world, 800);
+            Check(expanded.GetShapeOwners().Length == 49, "Wide player needs seven columns");
+            expanded.Free();
+        }
 
         player.SetPhysicsProcess(true);
         TestDust(player.GetNode<PlayerDust>("Dust"));
@@ -53,6 +67,24 @@ public partial class CoreRules
         }
 
         int ground = world.HorizonRow;
+        // 脚底离地 0.5 像素，仍处于下落状态。远处编辑不应提前触发跳跃。
+        foreach (bool edit in new[] { false, true })
+        {
+            player.Position = new Vector2(1200, world.HorizonY - 100);
+            player.Velocity = Vector2.Zero;
+            await Tick(2);
+            player.Position = new Vector2(1200, world.HorizonY - 30);
+            player.Velocity = Vector2.Down * 170;
+            await Tick(1);
+            Check(!player.IsOnFloor() && player.Velocity.Y == 180, "Falling just above ground");
+            if (edit)
+                world.AddLayer(0, 0);
+            Input.ActionPress("jump");
+            await Tick(1);
+            Input.ActionRelease("jump");
+            Check(player.IsOnFloor() && player.Velocity.Y == 0, $"No early jump, edit={edit}");
+        }
+
         await Land(90);
         world.RemoveLayer(ground, 90);
         world.RemoveLayer(ground, 91);

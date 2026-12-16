@@ -23,6 +23,12 @@ public partial class CoreRules
         _viewport.PushInput(input, true);
     }
 
+    private sealed class TargetProbe(Item source, ItemUseAction action)
+        : Item(source.Frames, source.Idle, source.Run)
+    {
+        public override ItemUseAction UseAction { get; } = action;
+    }
+
     private async Task TestInput(Game game, Inventory inventory)
     {
         var player = game.GetNode<Player>("Player");
@@ -99,6 +105,18 @@ public partial class CoreRules
         Check(visual.FlipH && Mathf.IsEqualApprox(equipment.RotationDegrees, -85), "Turn without restarting");
         await Tick(5);
         Check(equipment.RotationDegrees == 0, "Original drink duration");
+
+        // 用可观察的完成回调检查送达玩家的目标，保留背包中的原始道具。
+        ItemUseContext? completed = null;
+        var potion = inventory.Equipped!;
+        player.Equip(new TargetProbe(potion, ItemUseAction.Drink(default, used => completed = used)));
+        var left = center - Vector2.Right * 100;
+        var first = game.GetNode<WorldInput>("WorldInput").MakeCanvasPositionLocal(left);
+        Mouse(MouseButton.Left, left);
+        Mouse(MouseButton.Left, right);
+        await Tick(11);
+        Check(completed?.Target == first && !visual.FlipH, "First target and last facing in one tick");
+        player.Equip(potion);
 
         Mouse(MouseButton.WheelUp, right, 0.75f);
         await Tick(1);

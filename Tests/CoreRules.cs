@@ -15,9 +15,17 @@ public partial class CoreRules : Node
         {
             bool expectFailure = Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--expect-load-failure");
             GetWindow().Size = new Vector2I(1600, 960);
+            // 桌面失焦会向整棵场景树广播通知。输入和物理回归固定在无头环境运行。
+            if (DisplayServer.GetName() != "headless")
+            {
+                await TestTerrainRendering();
+                GD.Print("Terrain rendering passed");
+                GetTree().Quit();
+                return;
+            }
             if (Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--expect-scene-failure"))
             {
-                var menu = GD.Load<PackedScene>("res://Menu.tscn").Instantiate<Menu>();
+                var menu = GD.Load<PackedScene>("res://Scenes/Menu.tscn").Instantiate<Menu>();
                 AddChild(menu);
                 var failure = menu.GetNode<Label>("Actions/Failure");
                 Check(!failure.Visible, "Menu initially ready");
@@ -28,7 +36,7 @@ public partial class CoreRules : Node
                 GetTree().Quit();
                 return;
             }
-            var game = GD.Load<PackedScene>("res://Game.tscn").Instantiate<Game>();
+            var game = GD.Load<PackedScene>("res://Scenes/Game.tscn").Instantiate<Game>();
             // 独立视口只接收测试投递的事件，桌面鼠标不能改变悬停控件。
             _viewport = new SubViewport
             {
@@ -62,6 +70,7 @@ public partial class CoreRules : Node
             {
                 Check(!loading.Visible && inventory.Visible && inventory.GetNode<TextureButton>("Toggle").TextureNormal != null,
                     "Inventory must be ready on startup");
+                await TestTools();
                 TestWorld();
                 TestMapView();
                 await TestTerrainRendering();
@@ -82,6 +91,49 @@ public partial class CoreRules : Node
             GD.PushError(exception.ToString());
             GetTree().Quit(1);
         }
+    }
+
+    private static async Task TestTools()
+    {
+        var resources = await ItemResources.LoadAsync(path => Task.FromResult(GD.Load<Texture2D>(path)));
+        var factory = new ItemFactory(resources);
+        static void ExpectMissingFrame(Func<Item> create)
+        {
+            try
+            {
+                create();
+                Check(false, "Reject out-of-bounds item frame");
+            }
+            catch (InvalidOperationException exception) when (exception.Message.Contains("Missing item frame"))
+            {
+                // 资源可加载，但缺少道具所需的行或列。
+            }
+        }
+
+        var hands = resources.Hands;
+        using var narrow = new GradientTexture2D { Width = 96, Height = 64 };
+        ExpectMissingFrame(() => Torch.CreateYellow(narrow, hands.Raised));
+        ExpectMissingFrame(() => factory.CreateSwingTool(new SwingToolDefinition(ItemAtlas.Axes, row: int.MaxValue)));
+        using var shortAtlas = new GradientTexture2D { Width = 128, Height = 32 };
+        ExpectMissingFrame(() => Torch.CreateBlue(shortAtlas, hands.Raised));
+        ExpectMissingFrame(() => new HealthPotion(shortAtlas, hands.Extended, hands.Flexed, PotionSize.Large));
+        foreach (var size in Enum.GetValues<PotionSize>())
+            Check(factory.CreatePotion(size).Size == size, $"Valid potion {size}");
+
+        var blade = factory.CreateBlade();
+        Check(blade.Scale == 1.4f && blade.Idle.Item.Position == new Vector2(10, 4) &&
+            blade.UseAction.Pose.Position == new Vector2(12, 20), "Blade keeps its own poses");
+        var axe = factory.CreateAxe();
+        Check(axe.Scale == 1 && axe.Run?.Item.Position == new Vector2(3, -2) &&
+            axe.UseAction.FrameCount == 6, "Default tool poses");
+
+        var definition = new SwingToolDefinition(ItemAtlas.Axes, row: 1, scale: 1.2f,
+            idle: new ItemPose(1, 2, 3), swing: new ItemPose(4, 5, 6));
+        var variant = factory.CreateSwingTool(definition);
+        Check(variant.Icon is AtlasTexture icon && icon.Atlas == resources[ItemAtlas.Axes] &&
+            icon.Region == new Rect2(0, 32, 32, 32) && variant.Scale == 1.2f &&
+            variant.Idle.Item.Position == new Vector2(1, 2) && variant.UseAction.Pose.RotationDegrees == 6 &&
+            axe.Idle.Item.Position == new Vector2(3, 6), "Tool variants have independent settings");
     }
 
     private static void TestWorld()
@@ -157,6 +209,27 @@ public partial class CoreRules : Node
         Check(playback.TryStart(custom, context) && playback.Advance(0.5f) && playback.RotationDegrees == 40,
             "Custom frame rate and rotation");
         Check(playback.Advance(2) && playback.Current == null, "Large time step");
+
+        var next = new ItemUseContext(player, new Vector2(8, 24), new Vector2I(0, 1));
+        int swings = 0;
+        var swing = new ItemUseAction(default, true, 2, [20, 40], used =>
+        {
+            Check(used.Target == (swings == 0 ? context.Target : next.Target), "Separate targets per swing");
+            swings++;
+        });
+        playback.TryStart(swing, context);
+        playback.RequestUse(swing, next, true);
+        playback.Advance(1);
+        Check(swings == 1 && playback.Current == swing && playback.RotationDegrees == 20, "Repeat without idle");
+        playback.RequestUse(swing, context, true);
+        playback.Advance(0.5f);
+        playback.Advance(0.5f);
+        Check(swings == 2 && playback.Current == null, "Released before completion");
+        var cancel = new ItemUseAction(default, true, 1, [10], _ => playback.Cancel());
+        playback.TryStart(cancel, context);
+        playback.RequestUse(cancel, next, true);
+        playback.Advance(1);
+        Check(playback.Current == null, "Cancellation during completion stops repeat");
     }
 
     private static void TestSlots(Item first, Item second)
@@ -187,8 +260,11 @@ public partial class CoreRules : Node
         Check(blade is Blade && blade.UseAction is { RepeatWhileHeld: true, FrameCount: 6 }, "Default blade");
         MoveMouse(new Vector2(900, 450));
         Click(true);
-        await Tick(22);
-        Check(equipment.RotationDegrees < -170, "Held swing repeats");
+        await Tick(19);
+        Check(Mathf.IsEqualApprox(equipment.RotationDegrees, -25), "Last swing frame");
+        await Tick(1);
+        Check(Mathf.IsEqualApprox(equipment.RotationDegrees, -175), "Held swing repeats without idle");
+        await Tick(2);
         MoveMouse(new Vector2(40, 40));
         await Tick(22);
         Check(_viewport.GuiGetHoveredControl() == inventory && equipment.RotationDegrees == 0, "UI blocks held repeat");
@@ -222,6 +298,9 @@ public partial class CoreRules : Node
         await Tick(2);
         Check(player.GetNode<TorchLight>("TorchLight").Enabled && equipment.RotationDegrees < -170,
             "Torch stays lit during swing");
+        game.GetNode<WorldInput>("WorldInput").Notification((int)NotificationApplicationFocusOut);
+        await Tick(20);
+        Check(equipment.RotationDegrees == 0, "Focus loss clears held input");
         Click(false);
     }
 

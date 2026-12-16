@@ -1,0 +1,70 @@
+namespace GameApplication;
+
+// 每个装备栏独立记录进度，换装时取消，只有自然结束才触发完成回调。
+public sealed class ItemUsePlayback
+{
+    private double _phase;
+    private int _frame;
+    private ItemUseContext _context;
+    private ItemUseContext? _repeat;
+
+    public ItemUseAction? Current { get; private set; }
+    public float RotationDegrees => Current?.GetRotation(_frame) ?? 0;
+
+    public bool TryStart(ItemUseAction? action, ItemUseContext context)
+    {
+        if (action == null || Current != null)
+            return false;
+
+        Current = action;
+        _context = context;
+        _phase = 0;
+        _frame = 0;
+        return true;
+    }
+
+    // 连用意图只在本次物理更新有效，移入界面或松键后不排队补播。
+    public bool RequestUse(ItemUseAction action, ItemUseContext context, bool held)
+    {
+        bool started = TryStart(action, context);
+        _repeat = held && action.RepeatWhileHeld && Current == action ? context : null;
+        return started;
+    }
+
+    public void Cancel()
+    {
+        _repeat = null;
+        Current = null;
+        _context = default;
+    }
+
+    public bool Advance(float delta)
+    {
+        if (Current is not { } action)
+            return false;
+
+        _phase += delta * action.FrameRate;
+        if (_phase >= action.FrameCount)
+        {
+            var context = _context;
+            Current = null;
+            _context = default;
+            action.Complete(context);
+            // 完成回调可能换装，此时 Cancel 已清除连用请求。
+            if (_repeat is ItemUseContext nextContext)
+            {
+                _repeat = null;
+                TryStart(action, nextContext);
+            }
+            return true;
+        }
+
+        _repeat = null;
+        int next = (int)_phase;
+        if (next == _frame)
+            return false;
+
+        _frame = next;
+        return true;
+    }
+}
