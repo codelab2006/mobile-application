@@ -1,7 +1,9 @@
+using System;
+
 namespace GameApplication;
 
 // 每个装备栏独立记录进度，换装时取消，只有自然结束才触发完成回调。
-public sealed class ItemUsePlayback
+public sealed class ItemUsePlayback(Func<bool>? canStart = null)
 {
     private int _version;
     private int _repeatVersion;
@@ -20,11 +22,14 @@ public sealed class ItemUsePlayback
 
     private bool Begin(ItemUseAction action, ItemUseContext context)
     {
+        if (canStart?.Invoke() == false)
+            return false;
+
         // 开始回调可能换装、取消或启动另一个动作，外层请求不能覆盖新状态。
         int version = _version;
         return action.Effect.TryBegin(context, () =>
         {
-            if (version != _version)
+            if (version != _version || canStart?.Invoke() == false)
                 return false;
 
             _repeat = null;

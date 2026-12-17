@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Godot;
 
 namespace GameApplication;
@@ -10,8 +9,8 @@ public partial class PlacedTorch : Node2D
     private PlacedLightMap? _lights;
     public ItemLight Light { get; private set; } = null!;
 
-    public static void Register(PlacedObjectFactory objects, Node parent, ItemResources resources,
-        ItemFactory items, PlacedLightMap lights)
+    public static void Register(PlacedObjectFactory objects, Node parent, TorchResources resources,
+        PlacedLightMap lights)
     {
         var scene = GD.Load<PackedScene>("res://Scenes/PlacedTorch.tscn")
             ?? throw new InvalidOperationException("Missing res://Scenes/PlacedTorch.tscn");
@@ -26,21 +25,11 @@ public partial class PlacedTorch : Node2D
             probe.Free();
         }
 
-        var frames = new Dictionary<(int Row, bool Wall), SpriteFrames>();
-        foreach (var definition in TorchDefinition.All)
-        {
-            if (frames.ContainsKey((definition.AtlasRow, false)))
-                continue;
-            var torch = items.CreateTorch(definition);
-            frames.Add((torch.AtlasRow, false), torch.CreatePlacedFrames(resources[ItemAtlas.VerticalTorches]));
-            frames.Add((torch.AtlasRow, true), torch.CreatePlacedFrames(resources[ItemAtlas.WallTorches]));
-        }
-
         objects.Register<Torch, PlacedTorch>(scene, (node, torch, placed, cellSize) =>
         {
-            var animation = frames[(torch.AtlasRow, IsWall(placed.Side))];
+            var animation = resources.GetPlacedFrames(torch.AtlasRow, IsWall(placed.Side));
             node.Initialize(placed, cellSize, animation, torch, lights);
-        });
+        }, torch => resources.HasRow(torch.AtlasRow));
     }
 
     private static bool IsWall(AttachmentSide side) =>

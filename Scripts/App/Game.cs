@@ -112,12 +112,12 @@ public partial class Game : Node2D
         var palette = new LightPalette(Array.ConvertAll(TorchDefinition.All, definition => definition.LightColor));
         nodes.Lighting.Initialize(world, nodes.Renderer, nodes.Player, nodes.HandLight, resources.Clouds, palette);
 
-        nodes.Player.Initialize(world, nodes.Terrain, resources.Dust);
+        nodes.Player.Initialize(world, nodes.Terrain, resources.Dust, () => _input.IsEditing);
         nodes.Player.ApplyAppearance(resources.Appearance);
         nodes.Map.Initialize(world, nodes.Player, () => Pause);
         var factory = new ItemFactory(resources.Items);
         var placedObjects = new PlacedObjectFactory();
-        PlacedTorch.Register(placedObjects, nodes.Placements, resources.Items, factory, nodes.Lighting.PlacedLights);
+        PlacedTorch.Register(placedObjects, nodes.Placements, resources.Items.Torches, nodes.Lighting.PlacedLights);
         nodes.Placements.Initialize(world, placedObjects);
         _inventory.Initialize(nodes.Player, DefaultInventory.Create(factory),
             resources.Slot, resources.InventoryIcon);

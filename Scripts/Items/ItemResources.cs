@@ -23,6 +23,7 @@ public sealed class ItemResources
 
     private readonly Dictionary<ItemAtlas, Texture2D> _atlases;
     public Texture2D this[ItemAtlas id] => _atlases[id];
+    public TorchResources Torches { get; }
     public HandTextures Hands { get; }
 
     public sealed class HandTextures(Texture2D extended, Texture2D flexed, Texture2D raised)
@@ -45,6 +46,8 @@ public sealed class ItemResources
     {
         _atlases = atlases;
         Hands = hands;
+        Torches = new TorchResources(this[ItemAtlas.Torches], hands.Raised,
+            this[ItemAtlas.VerticalTorches], this[ItemAtlas.WallTorches]);
     }
 
     public static async Task<ItemResources> LoadAsync(Func<string, Task<Texture2D>> loadTexture)

@@ -9,8 +9,9 @@ public partial class WorldInput : Node2D
     private Player _player = null!;
     private Inventory _inventory = null!;
 
-    private readonly struct WorldClick(Item? item, Vector2 target, ItemActionSlot slot, bool editing)
+    private readonly struct WorldClick(Item? item, long revision, Vector2 target, ItemActionSlot slot, bool editing)
     {
+        public long Revision { get; } = revision;
         public Item? Item { get; } = item;
         public Vector2 Target { get; } = target;
         public ItemActionSlot Slot { get; } = slot;
@@ -20,14 +21,14 @@ public partial class WorldInput : Node2D
     // 转向与连用分别记录。换装只取消连用，仍按住的键可继续控制朝向。
     private sealed class HeldAction(ItemActionSlot slot)
     {
-        private readonly Dictionary<InputButton, Item> _sources = [];
+        private readonly Dictionary<InputButton, (Item Item, long Revision)> _sources = [];
 
         public bool Clicked { get; set; }
 
-        public void Press(InputButton button, Item? item)
+        public void Press(InputButton button, Item? item, long revision)
         {
             if (item?.GetAction(slot) is { RepeatWhileHeld: true })
-                _sources[button] = item;
+                _sources[button] = (item, revision);
         }
 
         public void Release(InputButton button) => _sources.Remove(button);
@@ -35,8 +36,8 @@ public partial class WorldInput : Node2D
         public void Apply(Player player, Inventory inventory, Vector2? target)
         {
             // 预览装备可能在同帧内切回。仅在槽位和点击回调结算后淘汰不匹配的来源。
-            foreach (var (button, item) in _sources)
-                if (item != inventory.Equipped)
+            foreach (var (button, source) in _sources)
+                if (source.Revision != inventory.EquipmentRevision || source.Item != inventory.Equipped)
                     _sources.Remove(button);
 
             if (_sources.Count != 0 && target is Vector2 point)
@@ -51,6 +52,9 @@ public partial class WorldInput : Node2D
     private readonly HeldAction _secondary = new(ItemActionSlot.Secondary);
     private readonly Queue<WorldClick> _clicks = new();
     private bool _editMode;
+    private bool? _dispatchMode;
+
+    public bool IsEditing => _dispatchMode ?? _editMode;
 
     public void Initialize(World world, Player player, Inventory inventory)
     {
@@ -69,6 +73,8 @@ public partial class WorldInput : Node2D
 
     private void StopHolding()
     {
+        if (IsInstanceValid(_player))
+            _player.StopRepeating();
         _pressed.Clear();
         _primary.Reset();
         _secondary.Reset();
@@ -77,7 +83,7 @@ public partial class WorldInput : Node2D
     public override void _Notification(int what)
     {
         // 地图暂停时可能收不到松键事件。保留当前动画，关图后需重新按下才能连用。
-        if (what == NotificationPaused || what == NotificationApplicationFocusOut || what == NotificationExitTree)
+        if (GameInput.CancelsInput(what))
             ResetWorldInput();
     }
 
@@ -119,12 +125,23 @@ public partial class WorldInput : Node2D
                 continue;
 
             _player.FaceTarget(click.Target);
-            if (click.Editing)
-                ApplyEdit(_world, click);
-            else if (click.Item != null && click.Item == _inventory.Equipped)
+            // F7 只影响后续点击。异常和嵌套回调退出后恢复当前模式。
+            var previous = _dispatchMode;
+            _dispatchMode = click.Editing;
+            try
             {
-                Held(click.Slot).Clicked = true;
-                _player.TryUseItem(click.Target, click.Slot);
+                if (click.Editing)
+                    ApplyEdit(_world, click);
+                else if (click.Item != null && click.Item == _inventory.Equipped &&
+                    click.Revision == _inventory.EquipmentRevision)
+                {
+                    Held(click.Slot).Clicked = true;
+                    _player.TryUseItem(click.Target, click.Slot);
+                }
+            }
+            finally
+            {
+                _dispatchMode = previous;
             }
         }
 
@@ -185,10 +202,12 @@ public partial class WorldInput : Node2D
             return;
 
         var point = MakeCanvasPositionLocal(pointer);
-        var command = new WorldClick(item, point, slot, _editMode);
+        // 一次背包结算最多提交一次换装。额外换装即使切回同一实例，也会使旧输入失效。
+        long revision = _inventory.EquipmentRevision + (item == _inventory.Equipped ? 0 : 1);
+        var command = new WorldClick(item, revision, point, slot, _editMode);
         _clicks.Enqueue(command);
         _pressed.Add(button);
         if (!_editMode)
-            Held(slot).Press(button, item);
+            Held(slot).Press(button, item, revision);
     }
 }

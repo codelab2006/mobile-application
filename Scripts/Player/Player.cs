@@ -16,7 +16,12 @@ public partial class Player : CharacterBody2D
     private World _world = null!;
     private bool _arrowHeld;
     private InventorySlots? _slots;
+    private Func<bool>? _isEditing;
     private PlayerItemUse _itemUse = null!;
+
+    private bool CanAct => _world != null && IsInsideTree() && CanProcess() && !GetTree().Paused &&
+        _slots?.Dragged == null && _slots?.IsCommitting != true;
+    public bool CanUseItem => CanAct && _isEditing?.Invoke() != true;
 
     public TerrainEditor Terrain { get; private set; } = null!;
     public bool FacingLeft { get; private set; }
@@ -30,7 +35,7 @@ public partial class Player : CharacterBody2D
         SetPhysicsProcess(false);
     }
 
-    public void Initialize(World world, TerrainCollision terrain, Texture2D dustTexture)
+    public void Initialize(World world, TerrainCollision terrain, Texture2D dustTexture, Func<bool>? isEditing = null)
     {
         if (_collider is not { Disabled: false, Shape: RectangleShape2D shape })
             throw new InvalidOperationException("Player/Collider requires an enabled RectangleShape2D");
@@ -40,9 +45,10 @@ public partial class Player : CharacterBody2D
         _lightOffset = _handLight.Position;
         _visual.ValidateParts();
         _world = world;
+        _isEditing = isEditing;
         _itemUse = new PlayerItemUse(this, _visual, _handLight, world.CellSize);
         _collision = new PlayerCollision(this, shape, terrain, world, _movement.MaxSpeed);
-        Terrain = new TerrainEditor(world, OverlapsCell);
+        Terrain = new TerrainEditor(world, OverlapsCell, () => CanAct);
         _dust.Initialize(dustTexture);
     }
 
@@ -85,6 +91,8 @@ public partial class Player : CharacterBody2D
 
     public bool TryPlace(IPlaceable item, Vector2I cell, Action? onCommitted = null)
     {
+        if (!CanUseItem)
+            return false;
         var player = _world.PositionToCell(Position);
         return _world.Placement.TryPlace(item, cell, player, FacingLeft, onCommitted);
     }
@@ -106,9 +114,15 @@ public partial class Player : CharacterBody2D
     public bool IsUsingItem => _itemUse?.IsPlaying == true;
 
     // 返回本次使用是否提交。提交后的通知可能已经换装并取消动画。
-    public bool TryUseItem(Vector2 target, ItemActionSlot slot) => _itemUse.TryUse(target, slot);
+    public bool TryUseItem(Vector2 target, ItemActionSlot slot) => CanUseItem && _itemUse.TryUse(target, slot);
 
-    public void HoldItem(Vector2 target, ItemActionSlot slot, bool clicked) => _itemUse.Hold(target, slot, clicked);
+    public void HoldItem(Vector2 target, ItemActionSlot slot, bool clicked)
+    {
+        if (CanUseItem)
+            _itemUse.Hold(target, slot, clicked);
+    }
+
+    public void StopRepeating() => _itemUse?.StopRepeating();
 
     public override void _Process(double delta)
     {
@@ -129,10 +143,10 @@ public partial class Player : CharacterBody2D
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPaused || what == NotificationApplicationFocusOut || what == NotificationExitTree)
+        if (GameInput.CancelsInput(what))
         {
             _input.Reset();
-            _itemUse?.StopRepeating();
+            StopRepeating();
         }
     }
 

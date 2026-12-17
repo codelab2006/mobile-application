@@ -19,7 +19,7 @@ public sealed class ItemFactory(ItemResources resources)
     public Hammer CreateHammer() =>
         new(resources[SwingToolDefinition.Hammer.Atlas], _extendedHand, _flexedHand);
     public Torch CreateTorch(TorchDefinition definition) =>
-        new(resources[ItemAtlas.Torches], resources.Hands.Raised, definition);
+        resources.Torches.Create(definition);
 
     public Torch CreateYellowTorch() => CreateTorch(TorchDefinition.Yellow);
     public Torch CreateBlueTorch() => CreateTorch(TorchDefinition.Blue);

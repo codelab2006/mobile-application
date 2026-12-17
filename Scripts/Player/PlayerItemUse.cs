@@ -4,7 +4,7 @@ namespace GameApplication;
 
 public sealed class PlayerItemUse(Player player, PlayerVisual visual, ItemLight light, int cellSize)
 {
-    private readonly ItemUsePlayback _playback = new();
+    private readonly ItemUsePlayback _playback = new(() => player.CanUseItem);
     private Item? _equipped;
 
     public bool IsPlaying => _playback.Current != null;

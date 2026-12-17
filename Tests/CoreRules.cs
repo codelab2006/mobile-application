@@ -116,6 +116,8 @@ public partial class CoreRules : Node
                 TestPlayback(game.GetNode<Player>("Player"));
                 await TestGame(game, inventory);
                 await TestHeldSources(game);
+                await TestEquipmentRevision(game, inventory);
+                await TestActionLimits(game, inventory);
                 await TestInventoryReattach(inventory);
                 await TestDualActions(game, inventory);
                 await TestPauseDuringCompletion(game, inventory);
@@ -177,6 +179,19 @@ public partial class CoreRules : Node
     {
         var resources = await ItemResources.LoadAsync(path => Task.FromResult(GD.Load<Texture2D>(path)));
         var factory = new ItemFactory(resources);
+        try
+        {
+            factory.CreateTorch(new TorchDefinition(3, Torch.YellowLight));
+            Check(false, "Unregistered row rejected before creating a torch");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("Unregistered torch atlas row 3"))
+        {
+            Check(!resources.Torches.HasRow(3), "Missing row does not alter registration");
+        }
+        var variantTorch = factory.CreateTorch(new TorchDefinition(0, Torch.BlueLight, new LightSettings(64, 0.5f, 1)));
+        Check(variantTorch.Settings.Radius == 64 && variantTorch.Frames != factory.CreateYellowTorch().Frames &&
+            resources.Torches.GetPlacedFrames(0, false) != resources.Torches.GetPlacedFrames(0, true),
+            "Registered row supports independent held variants and separate placement animations");
         static void ExpectMissingFrame(Func<Item> create)
         {
             try
@@ -274,9 +289,38 @@ public partial class CoreRules : Node
         Check(cycle.Advance(6) == start, "Full cycle");
     }
 
+    private static void TestEffectCommit(ItemUseContext context)
+    {
+        static void ExpectViolation(Action operation)
+        {
+            try { operation(); }
+            catch (InvalidOperationException error) when (error.Message.StartsWith("Item effect")) { return; }
+            Check(false, "Expected invalid effect commit");
+        }
+
+        int starts = 0;
+        bool Start() { starts++; return true; }
+        var missing = new ItemUseEffect((_, _) => true);
+        var contradictory = new ItemUseEffect((_, start) => { start(); return false; });
+        ExpectViolation(() => missing.TryBegin(context, Start));
+        ExpectViolation(() => contradictory.TryBegin(context, Start));
+        var duplicate = ItemUseEffect.OnCommit((_, commit) => { commit(); commit(); });
+        ExpectViolation(() => duplicate.TryBegin(context, Start));
+        Action? delayed = null;
+        var deferred = ItemUseEffect.OnCommit((_, commit) => delayed = commit);
+        Check(!deferred.TryBegin(context, Start), "No synchronous commit rejects use");
+        ExpectViolation(delayed!);
+        Check(starts == 2, "Invalid callbacks cannot start duplicate or delayed animations");
+        var applied = ItemUseEffect.OnCommit((_, commit) => commit());
+        Check(applied.TryBegin(context, () => false), "Committed effect survives animation rejection");
+        var ordinary = new ItemUseEffect();
+        Check(!ordinary.TryBegin(context, () => false), "Ordinary use requires animation acceptance");
+    }
+
     private static void TestPlayback(Player player)
     {
         var context = new ItemUseContext(player, new Vector2(45, 60), new Vector2I(2, 3));
+        TestEffectCommit(context);
         int completed = 0;
         var drink = ItemUseAction.Drink(default, used =>
         {

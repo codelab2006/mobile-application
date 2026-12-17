@@ -419,6 +419,95 @@ public partial class CoreRules
         }
     }
 
+    private async Task TestEquipmentRevision(Game game, Inventory inventory)
+    {
+        var player = game.GetNode<Player>("Player");
+        var original = inventory.Equipped!;
+        MoveMouse(new Vector2(900, 450));
+        Click(true);
+        await Tick(2);
+        Check(player.IsUsingItem, "Start hold before actual swap");
+        long before = inventory.EquipmentRevision;
+        player.Equip(null);
+        player.Equip(original);
+        await Tick(2);
+        Check(!player.IsUsingItem && inventory.EquipmentRevision == before + 2,
+            "Restoring the same instance does not restore its old hold");
+        Click(false);
+
+        int starts = 0;
+        var action = new ItemUseAction(default, true, 60, [-10], tryBegin: context =>
+        {
+            starts++;
+            var item = inventory.Equipped;
+            context.User.Equip(null);
+            context.User.Equip(item);
+            return true;
+        });
+        player.Equip(new TargetProbe(original, action));
+        Mouse(MouseButton.Left, new Vector2(900, 450));
+        Click(true);
+        await Tick(4);
+        Check(starts == 1 && !player.IsUsingItem, "Callback swap invalidates queued clicks and repeats");
+        Click(false);
+        player.Equip(original);
+    }
+
+    private async Task TestActionLimits(Game game, Inventory inventory)
+    {
+        var player = game.GetNode<Player>("Player");
+        var map = game.GetNode<WorldMap>("MapLayer/WorldMap");
+        var layer = game.GetNode<PlacementLayer>("Placements");
+        var cell = new Vector2I(2103, 599);
+        var target = (Vector2)cell * WorldSettings.Default.CellSize;
+        Press(Key.Key5);
+        await Tick(1);
+        var torch = (Torch)inventory.Equipped!;
+        void Blocked(string reason)
+        {
+            player.HoldItem(target, ItemActionSlot.Primary, false);
+            Check(!player.IsUsingItem && !player.TryUseItem(target, ItemActionSlot.Secondary) &&
+                !player.TryPlace(torch, cell) && layer.Placement.GetAt(cell) == null, reason);
+        }
+
+        map.Show();
+        Blocked("Map blocks public action APIs");
+        map.Hide();
+        using (game.Pause.Request())
+            Blocked("External pause blocks public action APIs");
+        Press(Key.Quoteleft);
+        var slot = new Vector2(40, 40);
+        Mouse(MouseButton.Left, slot);
+        await Tick(1);
+        Check(inventory.IsDragging && inventory.Equipped == torch, "Dragging a different item");
+        Blocked("Dragging blocks public action APIs");
+        Mouse(MouseButton.Left, slot);
+        await Tick(1);
+        Press(Key.Quoteleft);
+
+        using var atlas = new GradientTexture2D { Width = 128, Height = 128 };
+        var unknown = new Torch(atlas, torch.Idle.Hand, new TorchDefinition(3, Torch.YellowLight));
+        player.Equip(unknown);
+        Check(!player.TryUseItem(target, ItemActionSlot.Secondary) && layer.GetChildCount() == 0 &&
+            layer.Placement.GetAt(cell) == null && !player.IsUsingItem, "Unregistered row has no side effects");
+        player.Equip(torch);
+        Mouse(MouseButton.Right, new Vector2(856, 515));
+        Press(Key.F7);
+        Blocked("Edit mode blocks direct use before queued input");
+        await Tick(1);
+        Check(layer.Placement.GetAt(cell)?.Item == torch, "Pre-F7 click retains its original mode");
+        await Tick(11);
+        map.Show();
+        player.Terrain.Remove(cell);
+        Check(layer.Placement.GetAt(cell) != null, "Paused terrain editor cannot remove placements");
+        map.Hide();
+        player.Terrain.Remove(cell);
+        Blocked("Edit mode blocks direct use after queued input");
+        Press(Key.F7);
+        Press(Key.Key1);
+        await Tick(1);
+    }
+
     private async Task TestPauseDuringCompletion(Game game, Inventory inventory)
     {
         var player = game.GetNode<Player>("Player");

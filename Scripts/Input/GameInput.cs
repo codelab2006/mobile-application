@@ -36,6 +36,10 @@ public static class GameInput
 
     private static readonly StringName[] Map = [ToggleMap, CloseMap, MapZoomIn, MapZoomOut];
 
+    public static bool CancelsInput(int notification) =>
+        notification == Node.NotificationPaused || notification == Node.NotificationApplicationFocusOut ||
+        notification == Node.NotificationExitTree;
+
     public static int SlotCount => Slots.Length;
 
     public static bool IsSlotPressed(InputEvent input, int column) => IsPressed(input, Slots[column]);

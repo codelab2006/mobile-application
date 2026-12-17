@@ -16,6 +16,7 @@ public partial class Inventory : Control
     private Sprite2D _draggedItem = null!;
     private bool _expanded;
 
+    public long EquipmentRevision => _slots.EquipmentRevision;
     public bool IsDragging => _slots.Dragged != null;
     public Item? Equipped => _slots.Equipped;
 
@@ -65,12 +66,11 @@ public partial class Inventory : Control
     public override void _ExitTree()
     {
         GetViewport().SizeChanged -= RefreshView;
-        _input.Reset(_slots);
     }
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPaused || what == NotificationApplicationFocusOut)
+        if (GameInput.CancelsInput(what))
             _input.Reset(_slots);
         if (what == NotificationUnpaused && IsNodeReady() && IsVisibleInTree())
             RefreshView();

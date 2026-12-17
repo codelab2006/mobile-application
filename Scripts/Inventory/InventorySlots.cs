@@ -23,6 +23,7 @@ public sealed class InventorySlots
     // 装备提交只有一个接收方，事件仅通知已经提交的结果。
     public event Action<Item?>? EquipmentChanged;
     public bool IsCommitting { get; private set; }
+    public long EquipmentRevision { get; private set; }
     public int Selected { get; private set; }
     public Item? Equipped => _items[0, Selected];
     public Item? Dragged { get; private set; }
@@ -65,7 +66,7 @@ public sealed class InventorySlots
             CommitEquipment(_equip, item);
         _items[row, column] = item;
         if (selected)
-            _notifications.Publish(EquipmentChanged, item);
+            NotifyEquipmentChanged(item);
     }
 
     public void QueueClick(int row, int column, bool expanded)
@@ -115,7 +116,13 @@ public sealed class InventorySlots
         Selected = selected;
         Dragged = dragged;
         if (changed)
-            _notifications.Publish(EquipmentChanged, next);
+            NotifyEquipmentChanged(next);
+    }
+
+    private void NotifyEquipmentChanged(Item? item)
+    {
+        EquipmentRevision++;
+        _notifications.Publish(EquipmentChanged, item);
     }
 
     private (int Selected, Item? Dragged) ResolveClicks(Item?[,] items, int selected)
