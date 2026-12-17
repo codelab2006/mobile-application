@@ -22,6 +22,14 @@ public partial class Inventory : Control
 
     public (Item? Equipped, bool IsDragging) PreviewInput() => _input.Preview(_slots);
 
+    public (EquipmentSnapshot Equipment, bool IsDragging) PreviewEquipment()
+    {
+        var (item, dragging) = PreviewInput();
+        return (_slots.PreviewEquipment(item), dragging);
+    }
+
+    public bool MatchesEquipment(EquipmentSnapshot snapshot) => _slots.MatchesEquipment(snapshot);
+
     public override void _EnterTree()
     {
         GetViewport().SizeChanged += RefreshView;

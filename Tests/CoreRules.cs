@@ -432,14 +432,19 @@ public partial class CoreRules : Node
         slots.EquipmentChanged += _ => changes++;
         slots.QueueClick(1, 1, true);
         slots.QueueClick(0, 0, true);
+        var previous = slots.PreviewEquipment(first);
+        var next = slots.PreviewEquipment(slots.Preview(0).Equipped);
+        Check(slots.MatchesEquipment(previous) && !slots.MatchesEquipment(next), "Preview preserves revision");
         Check(slots.Preview(0) == (second, true) && slots.Equipped == first && slots.Dragged == null,
             "Preview must not commit swaps");
         slots.ApplyInput(0);
         Check(slots.Equipped == second && slots.Dragged == first && changes == 1, "Commit swap once");
+        Check(slots.MatchesEquipment(next) && !slots.MatchesEquipment(previous), "Only committed snapshot matches");
         slots.QueueClick(0, 1, false);
         slots.QueueClick(0, 1, false);
         slots.ApplyInput(0);
         Check(slots.Selected == 1 && slots.Equipped == first && slots.Dragged == null, "Select then place");
+        Check(!slots.MatchesEquipment(previous), "Old snapshot invalid after restoring the same instance");
     }
 
     private static void TestEquipmentCommit(Item first, Item second)

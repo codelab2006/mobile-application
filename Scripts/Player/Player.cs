@@ -16,12 +16,10 @@ public partial class Player : CharacterBody2D
     private World _world = null!;
     private bool _arrowHeld;
     private InventorySlots? _slots;
-    private Func<bool>? _isEditing;
+    private PlayerActionRules _rules = null!;
     private PlayerItemUse _itemUse = null!;
 
-    private bool CanAct => _world != null && IsInsideTree() && CanProcess() && !GetTree().Paused &&
-        _slots?.Dragged == null && _slots?.IsCommitting != true;
-    public bool CanUseItem => CanAct && _isEditing?.Invoke() != true;
+    public bool CanUseItem => _rules?.CanUseItem == true;
 
     public TerrainEditor Terrain { get; private set; } = null!;
     public bool FacingLeft { get; private set; }
@@ -45,10 +43,10 @@ public partial class Player : CharacterBody2D
         _lightOffset = _handLight.Position;
         _visual.ValidateParts();
         _world = world;
-        _isEditing = isEditing;
+        _rules = new PlayerActionRules(this, world, () => _slots, isEditing);
         _itemUse = new PlayerItemUse(this, _visual, _handLight, world.CellSize);
         _collision = new PlayerCollision(this, shape, terrain, world, _movement.MaxSpeed);
-        Terrain = new TerrainEditor(world, OverlapsCell, () => CanAct);
+        Terrain = new TerrainEditor(world, OverlapsCell, () => _rules.CanAct);
         _dust.Initialize(dustTexture);
     }
 
@@ -89,12 +87,14 @@ public partial class Player : CharacterBody2D
             _slots.SetItem(0, _slots.Selected, item);
     }
 
-    public bool TryPlace(IPlaceable item, Vector2I cell, Action? onCommitted = null)
+    public bool TryPlace(IPlaceable item, Vector2I cell, Action? onCommitted = null) =>
+        _rules?.TryPlace(item, cell, onCommitted) == true;
+
+    public void BindWorldInput(WorldInput input, Inventory inventory)
     {
-        if (!CanUseItem)
-            return false;
-        var player = _world.PositionToCell(Position);
-        return _world.Placement.TryPlace(item, cell, player, FacingLeft, onCommitted);
+        // 只有已按普通模式入队的点击走此入口。公开操作及长按始终使用实时模式。
+        var clickRules = new PlayerActionRules(this, _world, () => _slots);
+        input.Initialize(_world, this, inventory, (target, slot) => _itemUse.TryUse(target, slot, clickRules));
     }
 
     public void FaceTarget(Vector2 target)
@@ -152,7 +152,6 @@ public partial class Player : CharacterBody2D
 
     public override void _PhysicsProcess(double delta)
     {
-        float direction = _input.Direction;
         UpdatePixelStep();
         float dt = (float)delta;
         // 完成回调可能在提交地形变化后抛出异常，仍需结算碰撞并刷新动作姿势。
@@ -163,7 +162,10 @@ public partial class Player : CharacterBody2D
         }
         finally
         {
-            UpdateMovement(direction, dt, handChanged);
+            if (_rules.CanContinuePhysics)
+                UpdateMovement(_input.Direction, dt, handChanged);
+            else if (handChanged && IsInstanceValid(_visual))
+                _visual.RefreshPose();
         }
     }
 

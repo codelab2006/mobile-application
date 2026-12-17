@@ -26,9 +26,17 @@ public sealed class InventorySlots
     public long EquipmentRevision { get; private set; }
     public int Selected { get; private set; }
     public Item? Equipped => _items[0, Selected];
+    public EquipmentSnapshot CurrentEquipment => new(Equipped, EquipmentRevision);
     public Item? Dragged { get; private set; }
     public bool HasClicks => _clicks.Count != 0;
     public Item? this[int row, int column] => _items[row, column];
+
+    // 一次结算最多产生一次装备提交。预览不改变真实版本。
+    public EquipmentSnapshot PreviewEquipment(Item? item) =>
+        new(item, EquipmentRevision + (item == Equipped ? 0 : 1));
+
+    public bool MatchesEquipment(EquipmentSnapshot snapshot) =>
+        snapshot.Revision == EquipmentRevision && snapshot.Item == Equipped;
 
     public void BindEquipment(Action<Item?> equip)
     {

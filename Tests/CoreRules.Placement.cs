@@ -13,6 +13,51 @@ public partial class CoreRules
         public PlacementDefinition Placement { get; } = new(new Vector2I(2, 2), AttachmentSide.Floor | AttachmentSide.BackWall);
     }
 
+    private async Task TestPlacementCommitGuards(Game game, Torch torch, Vector2I cell)
+    {
+        var layer = game.GetNode<PlacementLayer>("Placements");
+        var lights = game.GetNode<WorldLighting>("Background").PlacedLights;
+        var player = game.GetNode<Player>("Player");
+        var map = game.GetNode<WorldMap>("MapLayer/WorldMap");
+        var target = (Vector2)cell * WorldSettings.Default.CellSize;
+        var origin = player.Position;
+        int notifications = 0;
+        void Observe(PlacedObject _) => notifications++;
+
+        async Task Reject(Action change, string label)
+        {
+            void Prepare(Node _) => change();
+            layer.ChildEnteredTree += Prepare;
+            try
+            {
+                Check(!player.TryUseItem(target, ItemActionSlot.Secondary), label);
+                Check(!player.IsUsingItem && layer.GetChildCount() == 0 && notifications == 0 &&
+                    layer.Placement.GetAt(cell) == null && layer.Placement.GetAt(cell + Vector2I.Up) == null,
+                    "Rejected placement leaves no action, occupancy, node or notification");
+            }
+            finally
+            {
+                layer.ChildEnteredTree -= Prepare;
+                map.Hide();
+                player.Position = origin;
+            }
+            await Tick(2);
+            Check(lights.GetChildCount() == 1, "Prepared light removed");
+        }
+
+        layer.Placement.Placed += Observe;
+        try
+        {
+            await Reject(map.Show, "Map opened before commit");
+            await Reject(() => player.Position += Vector2.Right * 320, "Moved out of reach before commit");
+            await Reject(() => { player.Equip(null); player.Equip(torch); }, "Re-equipped before commit");
+        }
+        finally
+        {
+            layer.Placement.Placed -= Observe;
+        }
+    }
+
     private static void TestPlacement(Torch torch)
     {
         TestRemovalFailure(torch);
@@ -51,6 +96,13 @@ public partial class CoreRules
 
         Fill(world, 10, 10);
         Check(Place(point) && placement.TryRemove(point + Vector2I.Up), "Click FG for floor placement");
+        // 点击行 10，候选占用行 8、9。移动后分别只有点击格或最高占用格超距。
+        Check(!placement.TryPlace(torch, point, point, false, currentPlayer: () => new Vector2I(10, 4)),
+            "Recheck clicked support even when footprint is reachable");
+        Check(!placement.TryPlace(torch, point, point, false, currentPlayer: () => new Vector2I(10, 14)),
+            "Recheck full footprint even when clicked support is reachable");
+        Check(placement.TryPlace(torch, point, point, false, currentPlayer: () => new Vector2I(10, 5)) &&
+            placement.TryRemove(point + Vector2I.Up), "Revalidation accepts motion within range");
         Fill(world, 8, 10);
         foreach (bool left in new[] { false, true })
         {

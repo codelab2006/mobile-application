@@ -20,16 +20,17 @@ public sealed class ItemUsePlayback(Func<bool>? canStart = null)
         return action != null && Current == null && Begin(action, context);
     }
 
-    private bool Begin(ItemUseAction action, ItemUseContext context)
+    private bool Begin(ItemUseAction action, ItemUseContext context, PlayerActionRules? clickRules = null)
     {
-        if (canStart?.Invoke() == false)
+        bool Allowed() => clickRules?.CanUseItem ?? canStart?.Invoke() ?? true;
+        if (!Allowed())
             return false;
 
         // 开始回调可能换装、取消或启动另一个动作，外层请求不能覆盖新状态。
         int version = _version;
         return action.Effect.TryBegin(context, () =>
         {
-            if (version != _version || canStart?.Invoke() == false)
+            if (version != _version || !Allowed())
                 return false;
 
             _repeat = null;
@@ -39,17 +40,17 @@ public sealed class ItemUsePlayback(Func<bool>? canStart = null)
             _phase = 0;
             _frame = 0;
             return true;
-        });
+        }, clickRules);
     }
 
     // 连用意图只在本次物理更新有效，移入界面或松键后不排队补播。
-    public bool RequestUse(ItemUseAction action, ItemUseContext context, bool held)
+    public bool RequestUse(ItemUseAction action, ItemUseContext context, bool held, PlayerActionRules? clickRules = null)
     {
         if (!held)
         {
             if (Current != null && (Current != action || !action.RestartOnClick))
                 return false;
-            return Begin(action, context);
+            return Begin(action, context, clickRules);
         }
 
         // 另一操作仍在按住时，不覆盖当前动作已经记录的连用请求。

@@ -491,10 +491,21 @@ public partial class CoreRules
         Check(!player.TryUseItem(target, ItemActionSlot.Secondary) && layer.GetChildCount() == 0 &&
             layer.Placement.GetAt(cell) == null && !player.IsUsingItem, "Unregistered row has no side effects");
         player.Equip(torch);
+        await TestPlacementCommitGuards(game, torch, cell);
+        var input = game.GetNode<WorldInput>("WorldInput");
+        bool nestedBlocked = false;
+        void FollowUp(PlacedObject placed)
+        {
+            layer.Placement.Placed -= FollowUp;
+            bool extra = player.TryPlace(torch, cell + Vector2I.Right);
+            nestedBlocked = input.IsEditing && !player.CanUseItem && !extra;
+        }
+        layer.Placement.Placed += FollowUp;
         Mouse(MouseButton.Right, new Vector2(856, 515));
         Press(Key.F7);
         Blocked("Edit mode blocks direct use before queued input");
         await Tick(1);
+        Check(nestedBlocked && layer.GetChildCount() == 1, "Queued click cannot lend its mode to another use");
         Check(layer.Placement.GetAt(cell)?.Item == torch, "Pre-F7 click retains its original mode");
         await Tick(11);
         map.Show();
@@ -514,17 +525,46 @@ public partial class CoreRules
         var original = inventory.Equipped!;
         var map = game.GetNode<WorldMap>("MapLayer/WorldMap");
         int starts = 0;
-        var effect = new ItemUseEffect(_ => { starts++; return true; }, _ => map.Show());
+        Vector2 pausedAt = default;
+        Vector2 velocity = default;
+        var effect = new ItemUseEffect(_ => { starts++; return true; }, _ =>
+        {
+            map.Show();
+            pausedAt = player.Position;
+            velocity = player.Velocity;
+        });
         player.Equip(new TargetProbe(original, new ItemUseAction(effect, default, true, 60, [-30, -30])));
         MoveMouse(new Vector2(900, 450));
         Click(true);
-        await Tick(3);
+        await Tick(1);
+        SendKey(_viewport, Key.D, true);
+        await Tick(2);
+        SendKey(_viewport, Key.D, false);
+        Check(player.Position == pausedAt && player.Velocity == velocity, "No movement after completion pauses game");
         Check(map.Visible && GetTree().Paused && starts == 1 && !player.IsUsingItem,
             "Opening map on completion invalidates repeat before next start");
         Click(false);
         map.Hide();
         await Tick(3);
         Check(starts == 1 && !player.IsUsingItem, "Resume requires a fresh press");
+
+        var equipment = player.GetNode<PlayerEquipment>("Visual/Composite/Parts/Equipment");
+        int index = player.GetIndex();
+        var position = player.Position;
+        velocity = player.Velocity;
+        player.Equip(new TargetProbe(original, new ItemUseAction(default, false, 60, [-45],
+            _ => game.RemoveChild(player))));
+        Check(player.TryUseItem(position, ItemActionSlot.Primary), "Start action before detachment");
+        SendKey(_viewport, Key.D, true);
+        await Tick(1);
+        SendKey(_viewport, Key.D, false);
+        Check(!player.IsInsideTree() && player.Position == position && player.Velocity == velocity,
+            "No movement after completion detaches player");
+        game.AddChild(player);
+        game.MoveChild(player, index);
+        await Tick(2);
+        Check(Mathf.IsZeroApprox(equipment.RotationDegrees) && player.Position == position,
+            "Reattached player has idle pose and no stale motion");
         player.Equip(original);
     }
 

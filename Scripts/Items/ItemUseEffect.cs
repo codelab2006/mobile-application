@@ -6,7 +6,7 @@ namespace GameApplication;
 public sealed class ItemUseEffect
 {
     private readonly Func<ItemUseContext, bool>? _tryBegin;
-    private readonly Action<ItemUseContext, Action>? _apply;
+    private readonly Action<ItemUseContext, Action, PlayerActionRules?>? _apply;
     private readonly Func<ItemUseContext, Func<bool>, bool>? _legacyBegin;
     private readonly Action<ItemUseContext>? _completed;
 
@@ -16,7 +16,7 @@ public sealed class ItemUseEffect
         _completed = completed;
     }
 
-    private ItemUseEffect(Action<ItemUseContext, Action> apply, Action<ItemUseContext>? completed)
+    private ItemUseEffect(Action<ItemUseContext, Action, PlayerActionRules?> apply, Action<ItemUseContext>? completed)
     {
         ArgumentNullException.ThrowIfNull(apply);
         _apply = apply;
@@ -24,12 +24,22 @@ public sealed class ItemUseEffect
     }
 
     public static ItemUseEffect OnCommit(Action<ItemUseContext, Action> apply,
-        Action<ItemUseContext>? completed = null) => new(apply, completed);
+        Action<ItemUseContext>? completed = null)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        return new((context, commit, _) => apply(context, commit), completed);
+    }
 
     public static ItemUseEffect Place(IPlaceable item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return OnCommit((context, commit) => context.User.TryPlace(item, context.Cell, commit));
+        return new((context, commit, clickRules) =>
+        {
+            if (clickRules != null)
+                clickRules.TryPlace(item, context.Cell, commit);
+            else
+                context.User.TryPlace(item, context.Cell, commit);
+        }, null);
     }
 
     public ItemUseEffect(Func<ItemUseContext, Func<bool>, bool> begin, Action<ItemUseContext>? completed = null)
@@ -39,7 +49,7 @@ public sealed class ItemUseEffect
         _completed = completed;
     }
 
-    public bool TryBegin(ItemUseContext context, Func<bool> start)
+    public bool TryBegin(ItemUseContext context, Func<bool> start, PlayerActionRules? clickRules = null)
     {
         ArgumentNullException.ThrowIfNull(start);
         if (_apply == null && _legacyBegin == null)
@@ -61,7 +71,7 @@ public sealed class ItemUseEffect
         {
             if (_apply != null)
             {
-                _apply(context, () => Commit());
+                _apply(context, () => Commit(), clickRules);
                 // 数据已提交，即使换装阻止旧动画，世界变更仍然有效。
                 return invoked;
             }

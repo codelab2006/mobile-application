@@ -11,8 +11,7 @@ public sealed class PlacementRules(World world, Func<Vector2I, PlacedObject?> ge
     {
         var definition = item.Placement;
         var size = definition.Size;
-        if (!world.Contains(target.Y, target.X) || !world.Contains(player.Y, player.X) ||
-            !InRange(target, player) || size.X > world.Columns || size.Y > world.Rows)
+        if (!CanReach(target, player) || size.X > world.Columns || size.Y > world.Rows)
             return null;
 
         bool solid = world.IsSolid(target.Y, target.X);
@@ -42,6 +41,9 @@ public sealed class PlacementRules(World world, Func<Vector2I, PlacedObject?> ge
             return CanPlace(bounds, side, player) ? new PlacedObject(item, bounds, side) : null;
         }
     }
+
+    public bool CanReach(Vector2I target, Vector2I player) =>
+        world.Contains(target.Y, target.X) && world.Contains(player.Y, player.X) && InRange(target, player);
 
     private bool InRange(Vector2I cell, Vector2I player) =>
         Math.Abs(cell.X - player.X) <= _range && Math.Abs(cell.Y - player.Y) <= _range;

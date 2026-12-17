@@ -21,10 +21,10 @@ public sealed class PlayerItemUse(Player player, PlayerVisual visual, ItemLight 
         visual.Equip(item, _playback);
     }
 
-    public bool TryUse(Vector2 target, ItemActionSlot slot)
+    public bool TryUse(Vector2 target, ItemActionSlot slot, PlayerActionRules? clickRules = null)
     {
         var action = _equipped?.GetAction(slot);
-        return action != null && Request(action, target, held: false);
+        return action != null && Request(action, target, held: false, clickRules);
     }
 
     public void Hold(Vector2 target, ItemActionSlot slot, bool clicked)
@@ -38,12 +38,12 @@ public sealed class PlayerItemUse(Player player, PlayerVisual visual, ItemLight 
         Request(action, target, held: true);
     }
 
-    private bool Request(ItemUseAction action, Vector2 target, bool held)
+    private bool Request(ItemUseAction action, Vector2 target, bool held, PlayerActionRules? clickRules = null)
     {
         bool committed = true;
         try
         {
-            committed = _playback.RequestUse(action, Context(target), held);
+            committed = _playback.RequestUse(action, Context(target), held, clickRules);
             return committed;
         }
         finally

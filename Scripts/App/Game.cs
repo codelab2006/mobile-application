@@ -121,7 +121,7 @@ public partial class Game : Node2D
         nodes.Placements.Initialize(world, placedObjects);
         _inventory.Initialize(nodes.Player, DefaultInventory.Create(factory),
             resources.Slot, resources.InventoryIcon);
-        _input.Initialize(world, nodes.Player, _inventory);
+        nodes.Player.BindWorldInput(_input, _inventory);
     }
 
     private void ShowLoadFailure()

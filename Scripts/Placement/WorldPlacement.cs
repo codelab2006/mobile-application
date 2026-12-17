@@ -86,13 +86,13 @@ public sealed class WorldPlacement
     public PlacedObject? GetAt(Vector2I cell) => _occupied.GetValueOrDefault(cell);
 
     public bool TryPlace(IPlaceable item, Vector2I target, Vector2I player, bool facingLeft,
-        Action? onCommitted = null)
+        Action? onCommitted = null, Func<Vector2I?>? currentPlayer = null)
     {
         if (_preparing)
             return false;
 
         var placed = _rules.Find(item, target, player, facingLeft);
-        if (placed == null || !Prepare(placed, player))
+        if (placed == null || !Prepare(placed, target, player, currentPlayer))
             return false;
 
         var area = placed.Bounds;
@@ -103,29 +103,46 @@ public sealed class WorldPlacement
         return true;
     }
 
-    private bool Prepare(PlacedObject placed, Vector2I player)
+    private bool Prepare(PlacedObject placed, Vector2I target, Vector2I player, Func<Vector2I?>? currentPlayer)
     {
         var prepare = _prepare;
-        if (prepare == null)
-            return !_requiresView;
+        if (prepare == null && _requiresView)
+            return false;
+        if (prepare == null && currentPlayer == null)
+            return true;
 
         var rollback = _removeView;
+        bool needsRollback = false;
         _preparing = true;
         try
         {
-            if (!prepare(placed))
+            if (prepare != null)
+            {
+                if (!prepare(placed))
+                    return false;
+                needsRollback = true;
+            }
+
+            // 初始化期间可能暂停、换装、移动或修改地形。只复查原候选，不重新选面。
+            var position = currentPlayer == null ? player : currentPlayer();
+            if (position is not { } cell || _prepare != prepare || !_rules.CanReach(target, cell) ||
+                !_rules.CanPlace(placed.Bounds, placed.Side, cell))
                 return false;
 
-            // 初始化期间可能修改支撑、填入实体或移除显示层。只提交原先选中的位置。
-            if (_prepare == prepare && _rules.CanPlace(placed.Bounds, placed.Side, player))
-                return true;
-
-            rollback?.Invoke(placed);
-            return false;
+            needsRollback = false;
+            return true;
         }
         finally
         {
-            _preparing = false;
+            try
+            {
+                if (needsRollback)
+                    rollback?.Invoke(placed);
+            }
+            finally
+            {
+                _preparing = false;
+            }
         }
     }
 
