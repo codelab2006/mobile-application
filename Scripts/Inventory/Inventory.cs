@@ -15,6 +15,9 @@ public partial class Inventory : Control
     private Texture2D _slot = null!;
     private Sprite2D _draggedItem = null!;
     private bool _expanded;
+    private InputScope _scope;
+
+    public int Columns => _slots.Columns;
 
     public long EquipmentRevision => _slots.EquipmentRevision;
     public bool IsDragging => _slots.Dragged != null;
@@ -48,7 +51,8 @@ public partial class Inventory : Control
         UpdateSize();
     }
 
-    public void Initialize(Player player, Item?[][] rows, Texture2D slot, Texture2D icon)
+    public void Initialize(Player player, Item?[][] rows, Texture2D slot, Texture2D icon,
+        InputScope? scope = null)
     {
         if (_toggle == null || _draggedItem == null)
             throw new InvalidOperationException("Missing Inventory/Toggle or Inventory/DraggedItem");
@@ -60,6 +64,7 @@ public partial class Inventory : Control
                 player.ValidateEquipment(item);
         }
 
+        _scope = scope ?? new InputScope(Columns);
         _slot = slot;
         _toggle.TextureNormal = icon;
         player.BindInventory(_slots);
@@ -116,7 +121,7 @@ public partial class Inventory : Control
         if ((IsDragging || _slots.HasClicks) && @event is InputEventMouseMotion motion)
             _draggedItem.Position = MakeCanvasPositionLocal(motion.Position);
 
-        if (@event.IsPressed() && _input.QueueWheel(@event, _slots))
+        if (@event.IsPressed() && _input.QueueWheel(@event, _slots, _scope))
             GetViewport().SetInputAsHandled();
     }
 
@@ -126,9 +131,9 @@ public partial class Inventory : Control
             !@event.IsPressed() || @event.IsEcho())
             return;
 
-        if (GameInput.IsPressed(@event, GameInput.ToggleInventory))
+        if (GameInput.IsPressed(@event, GameInput.ToggleInventory, scope: _scope))
             Toggle();
-        else if (!_input.QueueSelection(@event, _slots))
+        else if (!_input.QueueSelection(@event, _slots, _scope))
             return;
 
         GetViewport().SetInputAsHandled();

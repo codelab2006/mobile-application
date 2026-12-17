@@ -30,11 +30,11 @@ public sealed class PlayerInput
 
         public bool Pressed => _sources.Count != 0;
 
-        public bool Update(InputEvent input, InputButton button)
+        public bool Update(InputEvent input, InputButton button, InputScope scope)
         {
             if (!input.IsPressed())
                 _sources.Remove(button);
-            else if (GameInput.IsPressed(input, name))
+            else if (GameInput.IsPressed(input, name, scope: scope))
                 return _sources.Add(button);
             return false;
         }
@@ -60,14 +60,14 @@ public sealed class PlayerInput
         return jump;
     }
 
-    public void Update(InputEvent input)
+    public void Update(InputEvent input, InputScope scope = default)
     {
         if (InputButton.From(input) is not { } button || input.IsEcho())
             return;
-        _left.Update(input, button);
-        _right.Update(input, button);
-        _jumpPending |= _jump.Update(input, button);
-        _jumpPending |= _rise.Update(input, button);
+        _left.Update(input, button, scope);
+        _right.Update(input, button, scope);
+        _jumpPending |= _jump.Update(input, button, scope);
+        _jumpPending |= _rise.Update(input, button, scope);
     }
 
     public void Reset()

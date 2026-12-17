@@ -47,6 +47,12 @@ public sealed class InventorySlots
         _equip = equip;
     }
 
+    public void UnbindEquipment(Action<Item?> equip)
+    {
+        if (_equip == equip)
+            _equip = null;
+    }
+
     // 更新角色外观会同步触发 Godot 信号。接收方返回前禁止改写槽位，提交后的通知仍允许换装。
     private void CommitEquipment(Action<Item?>? equip, Item? item)
     {

@@ -13,7 +13,7 @@ public sealed class PlayerActionRules(Player player, World world, Func<Inventory
     public bool CanAct => CanContinuePhysics && inventory() is null or { Dragged: null, IsCommitting: false };
     public bool CanUseItem => CanAct && isEditing?.Invoke() != true;
 
-    public bool TryPlace(IPlaceable item, Vector2I cell, Action? onCommitted = null)
+    public bool TryPlace(IPlaceable item, Vector2I cell, Action? onCommitted = null, Func<bool>? canCommit = null)
     {
         if (!CanUseItem)
             return false;
@@ -22,7 +22,7 @@ public sealed class PlayerActionRules(Player player, World world, Func<Inventory
         var equipment = slots?.CurrentEquipment;
         Vector2I? CurrentCell()
         {
-            if (!CanUseItem || slots != inventory())
+            if (canCommit?.Invoke() == false || !CanUseItem || slots != inventory())
                 return null;
             if (equipment is { } snapshot && slots?.MatchesEquipment(snapshot) != true)
                 return null;

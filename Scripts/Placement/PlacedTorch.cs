@@ -63,6 +63,9 @@ public partial class PlacedTorch : Node2D
         var center = wall ? new Vector2(flip ? 6 : 10, 15) : new Vector2(8, 10);
         Light.Position = _flame.Position + center * scale;
         Light.SetLightSource(torch, lights.Palette, cellSize);
+        // 设置动画也可能同步移除放置层，离树后不会再收到此次注销通知。
+        if (!IsInsideTree())
+            return;
         _lights = lights;
         lights.Register(Light);
     }

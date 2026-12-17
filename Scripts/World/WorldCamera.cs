@@ -5,11 +5,13 @@ namespace GameApplication;
 public partial class WorldCamera : Camera2D
 {
     private World? _world;
+    private InputScope _scope;
     private readonly float _zoomStep = 0.25f;
     private readonly float _maxZoom = 4f;
 
-    public void Initialize(World world)
+    public void Initialize(World world, InputScope scope = default)
     {
+        _scope = scope;
         _world = world;
         LimitEnabled = true;
         LimitLeft = 0;
@@ -38,7 +40,7 @@ public partial class WorldCamera : Camera2D
         if (_world == null || !@event.IsPressed())
             return;
 
-        float steps = WheelInput.Steps(@event, GameInput.ZoomIn, GameInput.ZoomOut);
+        float steps = WheelInput.Steps(@event, GameInput.ZoomIn, GameInput.ZoomOut, scope: _scope);
         if (steps == 0)
             return;
 

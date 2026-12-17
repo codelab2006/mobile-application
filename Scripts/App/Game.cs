@@ -107,20 +107,27 @@ public partial class Game : Node2D
     private void InitializeGameplay(GameplayNodes nodes, World world, GameResources resources)
     {
         nodes.Player.Position = new Vector2(world.Width / 2f, world.HorizonY - 5 * world.CellSize);
-        nodes.Camera.Initialize(world);
+        var scope = new InputScope(_inventory.Columns,
+            map: nodes.Map.CanReceiveInput,
+            inventory: () => GameInput.IsActive(_inventory) && _inventory.IsVisibleInTree(),
+            movement: () => GameInput.IsActive(nodes.Player),
+            world: () => _input.CanReceiveInput && !_inventory.PreviewInput().IsDragging,
+            camera: () => GameInput.IsActive(nodes.Camera),
+            worldKeyboard: _input.CanTargetPointer);
+        nodes.Camera.Initialize(world, scope);
         nodes.Renderer.Initialize(world, resources.Atlases);
         var palette = new LightPalette(Array.ConvertAll(TorchDefinition.All, definition => definition.LightColor));
         nodes.Lighting.Initialize(world, nodes.Renderer, nodes.Player, nodes.HandLight, resources.Clouds, palette);
 
-        nodes.Player.Initialize(world, nodes.Terrain, resources.Dust, () => _input.IsEditing);
+        nodes.Player.Initialize(world, nodes.Terrain, resources.Dust, () => _input.IsEditing, scope);
         nodes.Player.ApplyAppearance(resources.Appearance);
-        nodes.Map.Initialize(world, nodes.Player, () => Pause);
+        nodes.Map.Initialize(world, nodes.Player, () => Pause, scope);
         var factory = new ItemFactory(resources.Items);
         var placedObjects = new PlacedObjectFactory();
         PlacedTorch.Register(placedObjects, nodes.Placements, resources.Items.Torches, nodes.Lighting.PlacedLights);
         nodes.Placements.Initialize(world, placedObjects);
         _inventory.Initialize(nodes.Player, DefaultInventory.Create(factory),
-            resources.Slot, resources.InventoryIcon);
+            resources.Slot, resources.InventoryIcon, scope);
         nodes.Player.BindWorldInput(_input, _inventory);
     }
 

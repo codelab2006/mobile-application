@@ -7,6 +7,7 @@ public partial class WorldMap : Control
 {
     private readonly Color _background = Color.FromHtml("11161d");
     private Func<GamePause> _getPause = null!;
+    private InputScope _scope;
     private GamePause _pause = null!;
     private IDisposable? _pauseRequest;
     private World? _world;
@@ -33,11 +34,14 @@ public partial class WorldMap : Control
         Initialize(world, player, () => pause);
     }
 
-    public void Initialize(World world, Player player, Func<GamePause> getPause)
+    public void Initialize(World world, Player player, Func<GamePause> getPause, InputScope scope = default)
     {
+        _scope = scope;
         _getPause = getPause;
         _world = world;
         _player = player;
+        _player.TreeExited += QueueRedraw;
+        _player.TreeEntered += QueueRedraw;
         _view = new MapView(new Vector2(world.Columns, world.Rows), Size);
         _terrain = new MapTerrain(world);
         if (IsInsideTree())
@@ -135,14 +139,17 @@ public partial class WorldMap : Control
             Reveal(_world);
     }
 
+    private bool HasPlayer => IsInstanceValid(_player) && _player.IsInsideTree() && !_player.IsQueuedForDeletion();
+
     private void Reveal(World world)
     {
-        _terrain.RevealAround(world.PositionToCell(_player.Position));
+        if (HasPlayer)
+            _terrain.RevealAround(world.PositionToCell(_player.Position));
     }
 
-    private bool CanReceiveInput()
+    public bool CanReceiveInput()
     {
-        if (_world == null || GetCanvasLayerNode()?.Visible == false)
+        if (_world == null || !GameInput.IsActive(this) || GetCanvasLayerNode()?.Visible == false)
             return false;
 
         return Visible ? IsVisibleInTree() : !_pause.IsPaused;
@@ -153,7 +160,7 @@ public partial class WorldMap : Control
         if (@event is not (InputEventKey or InputEventMouse) || !CanReceiveInput())
             return;
 
-        if (GameInput.IsPressed(@event, GameInput.ToggleMap, Visible) ||
+        if (GameInput.IsPressed(@event, GameInput.ToggleMap, Visible, _scope) ||
             (Visible && GameInput.IsPressed(@event, GameInput.CloseMap, mapOpen: true)))
         {
             if (Visible)
@@ -250,6 +257,9 @@ public partial class WorldMap : Control
         DrawSetTransform(origin, 0, Vector2.One * _view.Zoom);
         DrawRect(new Rect2(Vector2.Zero, _view.MapSize), Colors.Black);
         _terrain.Draw(this, _view.VisibleCells);
+
+        if (!HasPlayer)
+            return;
 
         DrawSetTransform(Vector2.Zero);
         var marker = origin + _player.Position / _world.CellSize * _view.Zoom;

@@ -149,16 +149,51 @@ public partial class CoreRules
         SendKey(_viewport, Key.Space, false);
         await Tick(1);
         Check(game.GetNode<Player>("Player").Velocity.Y == -350, "Jump immediately after game reattachment");
-        Press(Key.M);
-        Check(map.Visible && GetTree().Paused, "Reattached game can open map");
-        map.QueueFree();
-        await Tick(2);
-        Check(!GetTree().Paused, "Removing an open map releases pause");
-
         GetTree().Paused = true;
         game.Pause.Request().Dispose();
         Check(GetTree().Paused, "Preserve pre-existing pause");
         GetTree().Paused = false;
+    }
+
+    private async Task TestGameplayDeletion(Game game)
+    {
+        var player = game.GetNode<Player>("Player");
+        var inventory = game.GetNode<Inventory>("InventoryLayer/Inventory");
+        var layer = game.GetNode<PlacementLayer>("Placements");
+        var placement = layer.Placement;
+        var lights = game.GetNode<WorldLighting>("Background").PlacedLights;
+        Press(Key.Key5);
+        await Tick(80);
+        var settings = WorldSettings.Default;
+        var cell = new Vector2I(settings.Columns / 2 - 3, settings.HorizonRow - 1);
+        int count = layer.GetChildCount();
+        int events = 0;
+        placement.Placed += _ => events++;
+        bool QueueDeletion()
+        {
+            layer.QueueFree();
+            return true;
+        }
+        Check(!player.TryPlace((Torch)inventory.Equipped!, cell, canCommit: QueueDeletion) &&
+            layer.IsQueuedForDeletion() && layer.GetChildCount() == count && events == 0 &&
+            placement.GetAt(cell) == null && placement.GetAt(cell + Vector2I.Up) == null,
+            "Queued deletion during final placement check rolls back the prepared view");
+        await Tick(2);
+        Check(lights.GetChildCount() == 1, "Deleted layer leaves no placed lights");
+
+        player.QueueFree();
+        await Tick(2);
+        Press(Key.Key1);
+        Press(Key.P);
+        await Tick(2);
+        Check(!IsInstanceValid(player) && inventory.Equipped is Blade, "Inventory survives player deletion");
+        var map = game.GetNode<WorldMap>("MapLayer/WorldMap");
+        Press(Key.M);
+        Check(map.Visible && GetTree().Paused, "Map opens without a player");
+        await Tick(2);
+        map.QueueFree();
+        await Tick(2);
+        Check(!GetTree().Paused, "Removing an open map releases pause");
     }
 
     private async Task TestFacing(Game game, Inventory inventory)
@@ -453,6 +488,41 @@ public partial class CoreRules
         player.Equip(original);
     }
 
+    private async Task TestDiscardedPreview(Game game, Inventory inventory)
+    {
+        var player = game.GetNode<Player>("Player");
+        var original = inventory.Equipped!;
+        var target = new Vector2(900, 450);
+        Mouse(MouseButton.WheelDown, target);
+        var other = inventory.PreviewInput().Equipped!;
+        Mouse(MouseButton.WheelUp, target);
+        Check(other != null && other != original, "Preview a different tool");
+
+        var swap = new ItemUseAction(default, false, 60, [-10], tryBegin: context =>
+        {
+            context.User.Equip(other);
+            return false;
+        });
+        player.Equip(new TargetProbe(original, swap));
+        try
+        {
+            Mouse(MouseButton.Left, target);
+            Mouse(MouseButton.WheelDown, target);
+            Click(true);
+            Mouse(MouseButton.WheelUp, target);
+            Check(inventory.PreviewInput().Equipped == inventory.Equipped, "Discard temporary tool preview");
+            await Tick(1);
+            Check(inventory.Equipped == other && !player.IsUsingItem, "Callback cannot revive a discarded click");
+            await Tick(2);
+            Check(!player.IsUsingItem, "Callback cannot revive a discarded hold");
+        }
+        finally
+        {
+            Click(false);
+            player.Equip(original);
+        }
+    }
+
     private async Task TestActionLimits(Game game, Inventory inventory)
     {
         var player = game.GetNode<Player>("Player");
@@ -552,19 +622,29 @@ public partial class CoreRules
         int index = player.GetIndex();
         var position = player.Position;
         velocity = player.Velocity;
-        player.Equip(new TargetProbe(original, new ItemUseAction(default, false, 60, [-45],
-            _ => game.RemoveChild(player))));
-        Check(player.TryUseItem(position, ItemActionSlot.Primary), "Start action before detachment");
+        int uses = 0;
+        player.Equip(new TargetProbe(original, new ItemUseAction(default, true, 60, [-45, -45],
+            _ => { if (uses == 1) game.RemoveChild(player); },
+            tryBegin: _ => { uses++; return true; })));
+        Click(true);
+        await Tick(1);
+        Check(player.IsUsingItem, "Start held action before detachment");
         SendKey(_viewport, Key.D, true);
         await Tick(1);
         SendKey(_viewport, Key.D, false);
         Check(!player.IsInsideTree() && player.Position == position && player.Velocity == velocity,
             "No movement after completion detaches player");
+        Click(true);
         game.AddChild(player);
         game.MoveChild(player, index);
-        await Tick(2);
+        await Tick(4);
+        Check(uses == 1 && !player.IsUsingItem, "Detachment clears old holds and rejects detached clicks");
+        Click(false);
         Check(Mathf.IsZeroApprox(equipment.RotationDegrees) && player.Position == position,
             "Reattached player has idle pose and no stale motion");
+        Mouse(MouseButton.Left, new Vector2(900, 450));
+        await Tick(3);
+        Check(uses == 2 && !player.IsUsingItem, "Fresh click works after reattachment");
         player.Equip(original);
     }
 
@@ -610,8 +690,51 @@ public partial class CoreRules
         player.Equip(original);
     }
 
+    private async Task TestUnavailableBindings(Game game, Inventory inventory)
+    {
+        var player = game.GetNode<Player>("Player");
+        var layer = game.GetNode<CanvasLayer>("MapLayer");
+        var position = player.Position;
+        using var binding = new InputEventKey { PhysicalKeycode = Key.D, CtrlPressed = true };
+        using var down = new InputEventKey
+        {
+            Keycode = Key.D, PhysicalKeycode = Key.D, CtrlPressed = true, Pressed = true
+        };
+        foreach (var action in new[] { GameInput.ToggleMap, GameInput.ToggleInventory, GameInput.UsePrimary, GameInput.UseSecondary })
+        {
+            InputMap.ActionAddEvent(action, binding);
+            try
+            {
+                if (action == GameInput.ToggleMap)
+                    layer.Hide();
+                else if (action == GameInput.ToggleInventory)
+                    inventory.Hide();
+                else
+                {
+                    MoveMouse(new Vector2(40, 40));
+                    Check(_viewport.GuiGetHoveredControl() == inventory, "Pointer over inventory");
+                }
+                _viewport.PushInput(down, true);
+                await Tick(1);
+                Check(player.Velocity.X > 0 && !GetTree().Paused, "Unavailable shortcut falls back to movement");
+            }
+            finally
+            {
+                SendKey(_viewport, Key.D, false);
+                InputMap.ActionEraseEvent(action, binding);
+                layer.Show();
+                inventory.Show();
+                MoveMouse(new Vector2(900, 450));
+                player.Position = position;
+                player.Velocity = Vector2.Zero;
+            }
+        }
+        await Tick(2);
+    }
+
     private async Task TestModifiers(Game game, Inventory inventory)
     {
+        await TestUnavailableBindings(game, inventory);
         var player = game.GetNode<Player>("Player");
         var equipment = player.GetNode<PlayerEquipment>("Visual/Composite/Parts/Equipment");
         var original = inventory.Equipped!;

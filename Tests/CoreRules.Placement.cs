@@ -48,6 +48,44 @@ public partial class CoreRules
         layer.Placement.Placed += Observe;
         try
         {
+            int index = layer.GetIndex();
+            void Detach(Node _) => game.RemoveChild(layer);
+            lights.ChildEnteredTree += Detach;
+            try
+            {
+                Check(!player.TryUseItem(target, ItemActionSlot.Secondary) && !layer.IsInsideTree(),
+                    "Detach while registering a placed light");
+            }
+            finally
+            {
+                lights.ChildEnteredTree -= Detach;
+                if (!layer.IsInsideTree())
+                {
+                    game.AddChild(layer);
+                    game.MoveChild(layer, index);
+                }
+            }
+            await Tick(2);
+            Check(lights.GetChildCount() == 1 && layer.GetChildCount() == 0 && notifications == 0 &&
+                layer.Placement.GetAt(cell) == null && !player.IsUsingItem, "Detached light registration rolled back");
+
+            bool swing = false;
+            void BeginSwing(Node _) => swing = player.TryUseItem(target, ItemActionSlot.Primary);
+            layer.ChildEnteredTree += BeginSwing;
+            try
+            {
+                Check(!player.TryUseItem(target, ItemActionSlot.Secondary) && swing && player.IsUsingItem,
+                    "A nested swing invalidates placement before occupancy is committed");
+                Check(layer.Placement.GetAt(cell) == null && layer.GetChildCount() == 0 && notifications == 0,
+                    "Superseded placement leaves no view or notifications");
+            }
+            finally
+            {
+                layer.ChildEnteredTree -= BeginSwing;
+            }
+            await Tick(21);
+            Check(!player.IsUsingItem && lights.GetChildCount() == 1, "Swing finishes without a stale light");
+
             await Reject(map.Show, "Map opened before commit");
             await Reject(() => player.Position += Vector2.Right * 320, "Moved out of reach before commit");
             await Reject(() => { player.Equip(null); player.Equip(torch); }, "Re-equipped before commit");
@@ -294,6 +332,26 @@ public partial class CoreRules
         order = "";
         Check(placement.TryPlace(item, cell + Vector2I.Right * 4, cell, false) && order == "P",
             "Observer failure leaves the next notification batch usable");
+    }
+
+    private static void TestUnbindDuringCommitCheck()
+    {
+        var placement = new World(new WorldSettings(12, 20, 16, 6)).Placement;
+        var cell = new Vector2I(2, 5);
+        int rollbacks = 0;
+        int notifications = 0;
+        bool Prepare(PlacedObject _) => true;
+        placement.Placed += _ => notifications++;
+        placement.BindView(Prepare, _ => rollbacks++, () =>
+        {
+            placement.UnbindView(Prepare);
+            return true;
+        });
+        Check(!placement.TryPlace(new Furniture(), cell, cell, false) && placement.GetAt(cell) == null &&
+            rollbacks == 1 && notifications == 0, "Unbinding during commit check rolls back the prepared view");
+        placement.BindView(Prepare, _ => rollbacks++);
+        Check(placement.TryPlace(new Furniture(), cell, cell, false) && notifications == 1 && rollbacks == 1,
+            "Placement succeeds after rebinding");
     }
 
     private static void TestRestoreFailure(bool throwDuringRestore)

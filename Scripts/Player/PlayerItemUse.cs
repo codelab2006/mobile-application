@@ -43,7 +43,10 @@ public sealed class PlayerItemUse(Player player, PlayerVisual visual, ItemLight 
         bool committed = true;
         try
         {
-            committed = _playback.RequestUse(action, Context(target), held, clickRules);
+            var context = Context(target);
+            committed = clickRules == null
+                ? _playback.RequestUse(action, context, held)
+                : _playback.RequestClick(action, new ItemUseRequest(context, () => clickRules.CanUseItem, clickRules.TryPlace));
             return committed;
         }
         finally

@@ -6,7 +6,7 @@ namespace GameApplication;
 public sealed class ItemUseEffect
 {
     private readonly Func<ItemUseContext, bool>? _tryBegin;
-    private readonly Action<ItemUseContext, Action, PlayerActionRules?>? _apply;
+    private readonly Action<ItemUseRequest, Action, Func<bool>>? _apply;
     private readonly Func<ItemUseContext, Func<bool>, bool>? _legacyBegin;
     private readonly Action<ItemUseContext>? _completed;
 
@@ -16,7 +16,7 @@ public sealed class ItemUseEffect
         _completed = completed;
     }
 
-    private ItemUseEffect(Action<ItemUseContext, Action, PlayerActionRules?> apply, Action<ItemUseContext>? completed)
+    private ItemUseEffect(Action<ItemUseRequest, Action, Func<bool>> apply, Action<ItemUseContext>? completed)
     {
         ArgumentNullException.ThrowIfNull(apply);
         _apply = apply;
@@ -27,19 +27,13 @@ public sealed class ItemUseEffect
         Action<ItemUseContext>? completed = null)
     {
         ArgumentNullException.ThrowIfNull(apply);
-        return new((context, commit, _) => apply(context, commit), completed);
+        return new((request, commit, _) => apply(request.Context, commit), completed);
     }
 
     public static ItemUseEffect Place(IPlaceable item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return new((context, commit, clickRules) =>
-        {
-            if (clickRules != null)
-                clickRules.TryPlace(item, context.Cell, commit);
-            else
-                context.User.TryPlace(item, context.Cell, commit);
-        }, null);
+        return new((request, commit, canCommit) => request.TryPlace(item, commit, canCommit), null);
     }
 
     public ItemUseEffect(Func<ItemUseContext, Func<bool>, bool> begin, Action<ItemUseContext>? completed = null)
@@ -49,9 +43,14 @@ public sealed class ItemUseEffect
         _completed = completed;
     }
 
-    public bool TryBegin(ItemUseContext context, Func<bool> start, PlayerActionRules? clickRules = null)
+    public bool TryBegin(ItemUseContext context, Func<bool> start) =>
+        TryBegin(new ItemUseRequest(context), start, static () => true);
+
+    public bool TryBegin(ItemUseRequest request, Func<bool> start, Func<bool> canCommit)
     {
         ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(canCommit);
+        var context = request.Context;
         if (_apply == null && _legacyBegin == null)
             return (_tryBegin == null || _tryBegin(context)) && start();
 
@@ -71,14 +70,14 @@ public sealed class ItemUseEffect
         {
             if (_apply != null)
             {
-                _apply(context, () => Commit(), clickRules);
+                _apply(request, () => Commit(), canCommit);
                 // 数据已提交，即使换装阻止旧动画，世界变更仍然有效。
                 return invoked;
             }
 
             // 兼容旧委托。成功必须经过提交点，已启动的动作不能再报告失败。
             bool reported = _legacyBegin!(context, Commit);
-            if ((reported && !invoked) || (!reported && started))
+            if (reported != started)
                 throw new InvalidOperationException("Item effect result disagrees with its commit callback.");
             return reported;
         }

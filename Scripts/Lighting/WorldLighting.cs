@@ -15,10 +15,11 @@ public partial class WorldLighting : CanvasLayer
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (_hand == null || @event is not InputEventKey { Keycode: Key.P, Pressed: true, Echo: false })
+        if (_world == null || @event is not InputEventKey { Keycode: Key.P, Pressed: true, Echo: false })
             return;
         _showCenters = !_showCenters;
-        _hand.ShowCenter(_showCenters);
+        if (_hand != null && IsInstanceValid(_hand))
+            _hand.ShowCenter(_showCenters);
         PlacedLights.ShowCenters(_showCenters);
         GetViewport().SetInputAsHandled();
     }

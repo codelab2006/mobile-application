@@ -17,41 +17,44 @@ public sealed class ItemUsePlayback(Func<bool>? canStart = null)
 
     public bool TryStart(ItemUseAction? action, ItemUseContext context)
     {
-        return action != null && Current == null && Begin(action, context);
+        return action != null && Current == null && Begin(action, new ItemUseRequest(context, canStart));
     }
 
-    private bool Begin(ItemUseAction action, ItemUseContext context, PlayerActionRules? clickRules = null)
+    private bool Begin(ItemUseAction action, ItemUseRequest request)
     {
-        bool Allowed() => clickRules?.CanUseItem ?? canStart?.Invoke() ?? true;
-        if (!Allowed())
+        // 世界写入和动画启动共用同一版本。准备期间新启动的动作优先。
+        int version = _version;
+        bool CanCommit() => request.CanStart && version == _version;
+        if (!CanCommit())
             return false;
 
-        // 开始回调可能换装、取消或启动另一个动作，外层请求不能覆盖新状态。
-        int version = _version;
-        return action.Effect.TryBegin(context, () =>
+        return action.Effect.TryBegin(request, () =>
         {
-            if (version != _version || !Allowed())
+            if (!CanCommit())
                 return false;
 
             _repeat = null;
             _version++;
             Current = action;
-            _context = context;
+            _context = request.Context;
             _phase = 0;
             _frame = 0;
             return true;
-        }, clickRules);
+        }, CanCommit);
+    }
+
+    public bool RequestClick(ItemUseAction action, ItemUseRequest request)
+    {
+        if (Current != null && (Current != action || !action.RestartOnClick))
+            return false;
+        return Begin(action, request);
     }
 
     // 连用意图只在本次物理更新有效，移入界面或松键后不排队补播。
-    public bool RequestUse(ItemUseAction action, ItemUseContext context, bool held, PlayerActionRules? clickRules = null)
+    public bool RequestUse(ItemUseAction action, ItemUseContext context, bool held)
     {
         if (!held)
-        {
-            if (Current != null && (Current != action || !action.RestartOnClick))
-                return false;
-            return Begin(action, context, clickRules);
-        }
+            return RequestClick(action, new ItemUseRequest(context, canStart));
 
         // 另一操作仍在按住时，不覆盖当前动作已经记录的连用请求。
         if (Current != null && Current != action)

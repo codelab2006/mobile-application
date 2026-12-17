@@ -10,6 +10,7 @@ public sealed class WorldPlacement
     private readonly PlacementRules _rules;
     private readonly Dictionary<Vector2I, PlacedObject> _occupied = [];
     private Func<PlacedObject, bool>? _prepare;
+    private Func<bool>? _canCommitView;
     private Action<PlacedObject>? _removeView;
     private readonly CommitQueue<PlacedObject> _notifications = new();
     private bool _preparing;
@@ -25,12 +26,14 @@ public sealed class WorldPlacement
     }
 
     // 纯规则世界允许直接提交。一旦接入显示层，脱离期间禁止新增占用。
-    public void BindView(Func<PlacedObject, bool> prepare, Action<PlacedObject> rollback)
+    public void BindView(Func<PlacedObject, bool> prepare, Action<PlacedObject> rollback,
+        Func<bool>? canCommitView = null)
     {
         if (_prepare != null || _preparing)
             throw new InvalidOperationException("Placement view already bound or preparing");
         _requiresView = true;
         _prepare = prepare;
+        _canCommitView = canCommitView;
         // 恢复期间只清理已创建的显示，尚未恢复或正在初始化的对象由下面的复查处理。
         var restored = new HashSet<PlacedObject>();
         _removeView = placed =>
@@ -80,6 +83,7 @@ public sealed class WorldPlacement
         if (_prepare != prepare)
             return;
         _prepare = null;
+        _canCommitView = null;
         _removeView = null;
     }
 
@@ -125,7 +129,9 @@ public sealed class WorldPlacement
 
             // 初始化期间可能暂停、换装、移动或修改地形。只复查原候选，不重新选面。
             var position = currentPlayer == null ? player : currentPlayer();
-            if (position is not { } cell || _prepare != prepare || !_rules.CanReach(target, cell) ||
+            // 玩家复查可能请求释放显示层，显示层自身的检查也可能同步解绑。
+            if (position is not { } cell || _canCommitView?.Invoke() == false || _prepare != prepare ||
+                !_rules.CanReach(target, cell) ||
                 !_rules.CanPlace(placed.Bounds, placed.Side, cell))
                 return false;
 

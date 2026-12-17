@@ -15,6 +15,7 @@ public partial class Player : CharacterBody2D
     private PlayerCollision _collision = null!;
     private World _world = null!;
     private bool _arrowHeld;
+    private InputScope _scope;
     private InventorySlots? _slots;
     private PlayerActionRules _rules = null!;
     private PlayerItemUse _itemUse = null!;
@@ -33,7 +34,8 @@ public partial class Player : CharacterBody2D
         SetPhysicsProcess(false);
     }
 
-    public void Initialize(World world, TerrainCollision terrain, Texture2D dustTexture, Func<bool>? isEditing = null)
+    public void Initialize(World world, TerrainCollision terrain, Texture2D dustTexture, Func<bool>? isEditing = null,
+        InputScope scope = default)
     {
         if (_collider is not { Disabled: false, Shape: RectangleShape2D shape })
             throw new InvalidOperationException("Player/Collider requires an enabled RectangleShape2D");
@@ -42,6 +44,7 @@ public partial class Player : CharacterBody2D
         _handLight.ValidateTexture();
         _lightOffset = _handLight.Position;
         _visual.ValidateParts();
+        _scope = scope;
         _world = world;
         _rules = new PlayerActionRules(this, world, () => _slots, isEditing);
         _itemUse = new PlayerItemUse(this, _visual, _handLight, world.CellSize);
@@ -87,14 +90,14 @@ public partial class Player : CharacterBody2D
             _slots.SetItem(0, _slots.Selected, item);
     }
 
-    public bool TryPlace(IPlaceable item, Vector2I cell, Action? onCommitted = null) =>
-        _rules?.TryPlace(item, cell, onCommitted) == true;
+    public bool TryPlace(IPlaceable item, Vector2I cell, Action? onCommitted = null, Func<bool>? canCommit = null) =>
+        _rules?.TryPlace(item, cell, onCommitted, canCommit) == true;
 
     public void BindWorldInput(WorldInput input, Inventory inventory)
     {
         // 只有已按普通模式入队的点击走此入口。公开操作及长按始终使用实时模式。
         var clickRules = new PlayerActionRules(this, _world, () => _slots);
-        input.Initialize(_world, this, inventory, (target, slot) => _itemUse.TryUse(target, slot, clickRules));
+        input.Initialize(_world, this, inventory, (target, slot) => _itemUse.TryUse(target, slot, clickRules), _scope);
     }
 
     public void FaceTarget(Vector2 target)
@@ -138,11 +141,17 @@ public partial class Player : CharacterBody2D
     public override void _Input(InputEvent @event)
     {
         if (_world != null)
-            _input.Update(@event);
+            _input.Update(@event, _scope);
     }
 
     public override void _Notification(int what)
     {
+        // 临时离树仍保留装备同步，只有销毁时才释放背包持有的接收方。
+        if (what == NotificationPredelete && _slots != null)
+        {
+            _slots.UnbindEquipment(_itemUse.Equip);
+            _slots = null;
+        }
         if (GameInput.CancelsInput(what))
         {
             _input.Reset();

@@ -100,7 +100,7 @@ public partial class PlacedLightMap : SubViewport
             Material = material,
             Modulate = new Color(energy.X, energy.Y, energy.Z)
         };
-        AddChild(sprite);
+        // AddChild 会同步触发信号。先完成登记，离树回调才能注销同一条记录。
         var entry = new Entry(light, sprite, page, bounds, ChunkBounds(bounds), mask);
         _lights.Add(light, entry);
         foreach (var key in ChunkKeys(entry.Chunks))
@@ -116,6 +116,22 @@ public partial class PlacedLightMap : SubViewport
 #endif
         if (_lights.Count == 1)
             _ambient.SetShaderParameter("placed_lights", GetTexture());
+
+        try
+        {
+            AddChild(sprite);
+            if (_lights.GetValueOrDefault(light) != entry)
+                return;
+            if (!IsInstanceValid(light) || !light.IsInsideTree() || light.IsQueuedForDeletion() ||
+                !IsInstanceValid(sprite) || sprite.GetParent() != this || sprite.IsQueuedForDeletion())
+                throw new InvalidOperationException("Placed light removed during registration");
+        }
+        catch
+        {
+            if (_lights.GetValueOrDefault(light) == entry)
+                Unregister(light);
+            throw;
+        }
     }
 
     public void Unregister(ItemLight light)
@@ -131,8 +147,11 @@ public partial class PlacedLightMap : SubViewport
         }
         if (_visible.Remove(entry))
             _revision = -1;
-        entry.Sprite.Hide();
-        entry.Sprite.QueueFree();
+        if (IsInstanceValid(entry.Sprite))
+        {
+            entry.Sprite.Hide();
+            entry.Sprite.QueueFree();
+        }
         if (_lights.Count == 0)
         {
             RenderTargetUpdateMode = UpdateMode.Disabled;

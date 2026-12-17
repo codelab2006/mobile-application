@@ -7,6 +7,7 @@ namespace GameApplication;
 public partial class WorldInput : Node2D
 {
     private World? _world;
+    private InputScope _scope;
     private Player _player = null!;
     private Inventory _inventory = null!;
     private Action<Vector2, ItemActionSlot> _useQueuedItem = null!;
@@ -34,11 +35,11 @@ public partial class WorldInput : Node2D
 
         public void Release(InputButton button) => _sources.Remove(button);
 
-        public void Apply(Player player, Inventory inventory, Vector2? target)
+        public void Apply(Player player, Inventory inventory, long settledRevision, Vector2? target)
         {
-            // 预览装备可能在同帧内切回。仅在槽位和点击回调结算后淘汰不匹配的来源。
+            // 长按必须同时匹配背包结算结果和回调后的装备。
             foreach (var (button, source) in _sources)
-                if (!inventory.MatchesEquipment(source))
+                if (source.Revision != settledRevision || !inventory.MatchesEquipment(source))
                     _sources.Remove(button);
 
             if (_sources.Count != 0 && target is Vector2 point)
@@ -55,13 +56,24 @@ public partial class WorldInput : Node2D
 
     public bool IsEditing { get; private set; }
 
-    public void Initialize(World world, Player player, Inventory inventory, Action<Vector2, ItemActionSlot> useQueuedItem)
+    public void Initialize(World world, Player player, Inventory inventory, Action<Vector2, ItemActionSlot> useQueuedItem,
+        InputScope scope = default)
     {
+        if (IsInstanceValid(_player))
+        {
+            _player.TreeExiting -= ResetWorldInput;
+            ResetWorldInput();
+        }
+        // 玩家与世界输入是兄弟节点，单独移除玩家也要丢弃旧点击和长按。
+        player.TreeExiting += ResetWorldInput;
+        _scope = scope;
         _world = world;
         _player = player;
         _inventory = inventory;
         _useQueuedItem = useQueuedItem;
     }
+
+    public bool CanReceiveInput => _world != null && GameInput.IsActive(this) && GameInput.IsActive(_player);
 
     private HeldAction Held(ItemActionSlot slot) => slot == ItemActionSlot.Primary ? _primary : _secondary;
 
@@ -87,11 +99,11 @@ public partial class WorldInput : Node2D
             ResetWorldInput();
     }
 
-    private static ItemActionSlot? GetSlot(InputEvent input)
+    private ItemActionSlot? GetSlot(InputEvent input)
     {
-        if (GameInput.IsPressed(input, GameInput.UsePrimary))
+        if (GameInput.IsPressed(input, GameInput.UsePrimary, scope: _scope))
             return ItemActionSlot.Primary;
-        if (GameInput.IsPressed(input, GameInput.UseSecondary))
+        if (GameInput.IsPressed(input, GameInput.UseSecondary, scope: _scope))
             return ItemActionSlot.Secondary;
         return null;
     }
@@ -111,13 +123,15 @@ public partial class WorldInput : Node2D
         if (_world == null)
             return;
 
-        if (_inventory.IsDragging)
+        if (!CanReceiveInput || _inventory.IsDragging)
         {
             ResetWorldInput();
             return;
         }
 
         var bounds = new Rect2(0, 0, _world.Width, _world.Height);
+        // 回调换装可能与已撤销的预览版本相同，先固定背包结算时的版本。
+        long settledRevision = _inventory.EquipmentRevision;
         _primary.Clicked = _secondary.Clicked = false;
         while (_clicks.TryDequeue(out var click))
         {
@@ -127,7 +141,8 @@ public partial class WorldInput : Node2D
             _player.FaceTarget(click.Target);
             if (click.Editing)
                 ApplyEdit(_world, click);
-            else if (click.Equipment.Item != null && _inventory.MatchesEquipment(click.Equipment))
+            else if (click.Equipment.Item != null && click.Equipment.Revision == settledRevision &&
+                _inventory.MatchesEquipment(click.Equipment))
             {
                 Held(click.Slot).Clicked = true;
                 _useQueuedItem(click.Target, click.Slot);
@@ -137,11 +152,13 @@ public partial class WorldInput : Node2D
         if (_pressed.Count == 0)
             return;
 
-        var current = GetHeldTarget(bounds);
-        if (current is Vector2 point)
+        var current = GetPointerTarget();
+        if (current is Vector2 point && bounds.HasPoint(point))
             _player.FaceTarget(point);
-        _primary.Apply(_player, _inventory, current);
-        _secondary.Apply(_player, _inventory, current);
+        else
+            current = null;
+        _primary.Apply(_player, _inventory, settledRevision, current);
+        _secondary.Apply(_player, _inventory, settledRevision, current);
     }
 
     private void ApplyEdit(World world, WorldClick click)
@@ -153,19 +170,21 @@ public partial class WorldInput : Node2D
             _player.Terrain.Remove(cell);
     }
 
-    private Vector2? GetHeldTarget(Rect2 bounds)
+    public bool CanTargetPointer() => GetPointerTarget().HasValue;
+
+    private Vector2? GetPointerTarget(InputEventMouse? mouse = null)
     {
-        if (GetViewport().GuiGetHoveredControl() != null)
+        // 鼠标点击已经经过 GUI 分发，按事件坐标处理。键盘和长按使用当前指针。
+        if (mouse == null && GetViewport().GuiGetHoveredControl() != null)
             return null;
 
-        var mouse = GetViewport().GetMousePosition();
-        var current = MakeCanvasPositionLocal(mouse);
-        return GetViewportRect().HasPoint(mouse) && bounds.HasPoint(current) ? current : null;
+        var pointer = mouse?.Position ?? GetViewport().GetMousePosition();
+        return GetViewportRect().HasPoint(pointer) ? MakeCanvasPositionLocal(pointer) : null;
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (_world == null || @event is not InputEventKey { Pressed: true, Echo: false } key)
+        if (!CanReceiveInput || @event is not InputEventKey { Pressed: true, Echo: false } key)
             return;
 
         if (key.Keycode == Key.F7)
@@ -179,18 +198,15 @@ public partial class WorldInput : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_world == null || InputButton.From(@event) is not { } button ||
+        if (!CanReceiveInput || InputButton.From(@event) is not { } button ||
             !@event.IsPressed() || @event.IsEcho() || GetSlot(@event) is not { } slot)
             return;
 
-        GetViewport().SetInputAsHandled();
         var (equipment, dragging) = _inventory.PreviewEquipment();
-        var pointer = @event is InputEventMouse mouse ? mouse.Position : GetViewport().GetMousePosition();
-        if (dragging || !GetViewportRect().HasPoint(pointer) ||
-            (@event is not InputEventMouse && GetViewport().GuiGetHoveredControl() != null))
+        if (dragging || GetPointerTarget(@event as InputEventMouse) is not Vector2 point)
             return;
 
-        var point = MakeCanvasPositionLocal(pointer);
+        GetViewport().SetInputAsHandled();
         _clicks.Enqueue(new WorldClick(equipment, point, slot, IsEditing));
         _pressed.Add(button);
         if (!IsEditing)

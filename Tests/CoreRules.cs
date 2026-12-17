@@ -117,6 +117,7 @@ public partial class CoreRules : Node
                 await TestGame(game, inventory);
                 await TestHeldSources(game);
                 await TestEquipmentRevision(game, inventory);
+                await TestDiscardedPreview(game, inventory);
                 await TestActionLimits(game, inventory);
                 await TestInventoryReattach(inventory);
                 await TestDualActions(game, inventory);
@@ -124,6 +125,7 @@ public partial class CoreRules : Node
                 await TestPlacementNotification(game);
                 await TestModifiers(game, inventory);
                 await TestInput(game, inventory);
+                TestUnbindDuringCommitCheck();
                 TestRestoreFailure(false);
                 TestRestoreFailure(true);
                 TestPlacementViews();
@@ -133,6 +135,7 @@ public partial class CoreRules : Node
                 await TestFacing(game, inventory);
                 await TestViewportMovement(game);
                 await TestPause(game);
+                await TestGameplayDeletion(game);
                 using (game.Pause.Request())
                 {
                     _viewport.QueueFree();
@@ -302,6 +305,10 @@ public partial class CoreRules : Node
         bool Start() { starts++; return true; }
         var missing = new ItemUseEffect((_, _) => true);
         var contradictory = new ItemUseEffect((_, start) => { start(); return false; });
+        var rejected = new ItemUseEffect((_, start) => { start(); return true; });
+        ExpectViolation(() => rejected.TryBegin(context, () => false));
+        var consistent = new ItemUseEffect((_, start) => start());
+        Check(!consistent.TryBegin(context, () => false), "Legacy effect propagates rejected start");
         ExpectViolation(() => missing.TryBegin(context, Start));
         ExpectViolation(() => contradictory.TryBegin(context, Start));
         var duplicate = ItemUseEffect.OnCommit((_, commit) => { commit(); commit(); });
@@ -417,6 +424,21 @@ public partial class CoreRules : Node
         input.QueueWheel(wheel, slots);
         Check(input.Preview(slots).Equipped == item && input.Apply(slots) && slots.Selected == 1,
             "Wheel wraps at actual slot count");
+        using var tenth = new InputEventKey { PhysicalKeycode = Key.Key1, CtrlPressed = true };
+        using var chord = new InputEventKey { Keycode = Key.Key1, CtrlPressed = true, Pressed = true };
+        InputMap.ActionAddEvent("select_slot_10", tenth);
+        try
+        {
+            Check(input.QueueSelection(chord, slots) && input.Apply(slots) && slots.Selected == 0,
+                "Unavailable tenth slot does not suppress first slot");
+            var full = new InventorySlots(1, 10);
+            Check(input.QueueSelection(chord, full) && input.Apply(full) && full.Selected == 9,
+                "Available tenth slot still wins");
+        }
+        finally
+        {
+            InputMap.ActionEraseEvent("select_slot_10", tenth);
+        }
         var wide = new InventorySlots(1, 12);
         input.QueueWheel(wheel, wide);
         Check(input.Apply(wide) && wide.Selected == 11, "Wheel reaches columns beyond numeric bindings");

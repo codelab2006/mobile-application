@@ -8,11 +8,12 @@ public sealed class InventoryInput
     private int _rightmostKey = -1;
     private double _wheelSteps;
 
-    public bool QueueSelection(InputEvent input, InventorySlots slots)
+    public bool QueueSelection(InputEvent input, InventorySlots slots, InputScope? bindings = null)
     {
+        var scope = bindings ?? new InputScope(slots.Columns);
         for (int i = 0; i < Math.Min(slots.Columns, GameInput.SlotCount); i++)
         {
-            if (!GameInput.IsSlotPressed(input, i))
+            if (!GameInput.IsSlotPressed(input, i, scope))
                 continue;
             // 换装信号同步投递的选格事件仍由背包消费，但不能进入下一帧。
             if (!slots.IsCommitting)
@@ -22,12 +23,14 @@ public sealed class InventoryInput
         return false;
     }
 
-    public bool QueueWheel(InputEvent input, InventorySlots slots)
+    public bool QueueWheel(InputEvent input, InventorySlots slots, InputScope? bindings = null)
     {
-        if (GameInput.IsPressed(input, GameInput.ZoomIn) || GameInput.IsPressed(input, GameInput.ZoomOut))
+        var scope = bindings ?? new InputScope(slots.Columns);
+        if (GameInput.IsPressed(input, GameInput.ZoomIn, scope: scope) ||
+            GameInput.IsPressed(input, GameInput.ZoomOut, scope: scope))
             return false;
 
-        float steps = WheelInput.Steps(input, GameInput.PreviousSlot, GameInput.NextSlot);
+        float steps = WheelInput.Steps(input, GameInput.PreviousSlot, GameInput.NextSlot, scope: scope);
         if (steps == 0)
             return false;
 

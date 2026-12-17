@@ -47,7 +47,7 @@ public partial class PlacementLayer : Node2D
                 node.Free();
         _chunks.Clear();
         _lastView = null;
-        _world!.Placement.BindView(TryAddPlacement, RemovePlacement);
+        _world!.Placement.BindView(TryAddPlacement, RemovePlacement, CanAcceptPlacement);
     }
 
     public override void _ExitTree()
@@ -58,9 +58,11 @@ public partial class PlacementLayer : Node2D
         RequestReady();
     }
 
+    private bool CanAcceptPlacement() => IsInsideTree() && !IsQueuedForDeletion();
+
     private bool TryAddPlacement(PlacedObject placed)
     {
-        if (_world == null || !IsInsideTree() || IsQueuedForDeletion() ||
+        if (_world == null || !CanAcceptPlacement() ||
             _factory.Create(this, placed, _world.CellSize) is not { } node)
             return false;
 

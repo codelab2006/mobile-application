@@ -36,30 +36,37 @@ public static class GameInput
 
     private static readonly StringName[] Map = [ToggleMap, CloseMap, MapZoomIn, MapZoomOut];
 
+    public static bool IsActive(Node node) => GodotObject.IsInstanceValid(node) && node.IsInsideTree() &&
+        !node.IsQueuedForDeletion() && node.CanProcess();
+
     public static bool CancelsInput(int notification) =>
         notification == Node.NotificationPaused || notification == Node.NotificationApplicationFocusOut ||
         notification == Node.NotificationExitTree;
 
     public static int SlotCount => Slots.Length;
 
-    public static bool IsSlotPressed(InputEvent input, int column) => IsPressed(input, Slots[column]);
+    public static int SlotIndex(StringName action) => Array.IndexOf(Slots, action);
 
-    public static bool IsPressed(InputEvent input, StringName action, bool mapOpen = false)
+    public static bool IsSlotPressed(InputEvent input, int column, InputScope scope = default) =>
+        IsPressed(input, Slots[column], scope: scope);
+
+    public static bool IsPressed(InputEvent input, StringName action, bool mapOpen = false, InputScope scope = default)
     {
         // 合成事件可能只有逻辑键码。只补齐缺失的物理键码，保留真实键盘布局和原事件。
         if (input is InputEventKey { PhysicalKeycode: Key.None, Keycode: not Key.None } key)
         {
             using var mapped = (InputEventKey)key.Duplicate();
             mapped.PhysicalKeycode = key.Keycode;
-            return Matches(mapped, action, mapOpen);
+            return Matches(mapped, action, mapOpen, scope);
         }
-        return Matches(input, action, mapOpen);
+        return Matches(input, action, mapOpen, scope);
     }
 
     // 不同节点可能同时匹配同一键。仅比较当前界面中的动作，同级保持原处理顺序。
-    private static bool Matches(InputEvent input, StringName action, bool mapOpen)
+    private static bool Matches(InputEvent input, StringName action, bool mapOpen, InputScope scope)
     {
-        if (input is not (InputEventKey or InputEventMouseButton) || !input.IsActionPressed(action))
+        if (input is not (InputEventKey or InputEventMouseButton) || !input.IsActionPressed(action) ||
+            (!mapOpen && !scope.Allows(action, input is InputEventKey)))
             return false;
         if (input.IsAction(action, exactMatch: true))
             return true;
@@ -67,7 +74,8 @@ public static class GameInput
         int? priority = null;
         foreach (var candidate in mapOpen ? Map : Gameplay)
         {
-            if (candidate == action || !input.IsActionPressed(candidate))
+            if (candidate == action || !input.IsActionPressed(candidate) ||
+                (!mapOpen && !scope.Allows(candidate, input is InputEventKey)))
                 continue;
             if (input.IsAction(candidate, exactMatch: true))
                 return false;
