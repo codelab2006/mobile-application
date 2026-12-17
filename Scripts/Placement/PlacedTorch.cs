@@ -73,7 +73,7 @@ public partial class PlacedTorch : Node2D
         _flame.Play();
         var center = wall ? new Vector2(flip ? 6 : 10, 15) : new Vector2(8, 10);
         Light.Position = _flame.Position + center * scale;
-        Light.SetLightSource(torch, lights.Palette);
+        Light.SetLightSource(torch, lights.Palette, cellSize);
         _lights = lights;
         lights.Register(Light);
     }

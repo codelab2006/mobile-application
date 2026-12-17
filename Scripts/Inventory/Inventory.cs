@@ -5,15 +5,14 @@ namespace GameApplication;
 
 public partial class Inventory : Control
 {
-    private readonly int _rows = 6;
     private readonly int _cellSize = 40;
     private readonly float _selectedScale = 1.12f;
     private readonly Color _background = new(0.07f, 0.1f, 0.16f, 0.65f);
+    private readonly InventorySlots _slots = new(6, 10);
     private readonly InventoryInput _input = new();
 
     private TextureButton _toggle = null!;
     private Texture2D _slot = null!;
-    private InventorySlots _slots = null!;
     private Sprite2D _draggedItem = null!;
     private bool _expanded;
 
@@ -22,17 +21,21 @@ public partial class Inventory : Control
 
     public (Item? Equipped, bool IsDragging) PreviewInput() => _input.Preview(_slots);
 
+    public override void _EnterTree()
+    {
+        GetViewport().SizeChanged += RefreshView;
+        RefreshView();
+    }
+
     public override void _Ready()
     {
-        _slots = new InventorySlots(_rows, _input.Columns);
         _draggedItem = GetNodeOrNull<Sprite2D>("DraggedItem");
         _toggle = GetNodeOrNull<TextureButton>("Toggle");
         if (_toggle == null || _draggedItem == null)
             return;
 
-        _toggle.Position = new Vector2(_input.Columns * _cellSize + 10, 0);
+        _toggle.Position = new Vector2(_slots.Columns * _cellSize + 10, 0);
         _toggle.Pressed += Toggle;
-        GetViewport().SizeChanged += RefreshView;
         UpdateSize();
     }
 
@@ -40,10 +43,10 @@ public partial class Inventory : Control
     {
         if (_toggle == null || _draggedItem == null)
             throw new InvalidOperationException("Missing Inventory/Toggle or Inventory/DraggedItem");
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows.Length, _rows);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows.Length, _slots.Rows);
         foreach (var row in rows)
         {
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(row.Length, _input.Columns);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(row.Length, _slots.Columns);
             foreach (var item in row)
                 player.ValidateEquipment(item);
         }
@@ -62,6 +65,7 @@ public partial class Inventory : Control
     public override void _ExitTree()
     {
         GetViewport().SizeChanged -= RefreshView;
+        _input.Reset(_slots);
     }
 
     public override void _Notification(int what)
@@ -74,6 +78,9 @@ public partial class Inventory : Control
 
     private void RefreshView()
     {
+        if (_slot == null)
+            return;
+
         // 窗口或背包尺寸变化时，即使鼠标静止，悬停控件也可能改变。
         GetViewport().UpdateMouseCursorState();
         if (IsDragging)
@@ -90,7 +97,7 @@ public partial class Inventory : Control
 
     private void UpdateSize()
     {
-        Size = new Vector2(_input.Columns, _expanded ? _rows : 1) * _cellSize;
+        Size = new Vector2(_slots.Columns, _expanded ? _slots.Rows : 1) * _cellSize;
     }
 
     public override void _Input(InputEvent @event)
@@ -101,19 +108,19 @@ public partial class Inventory : Control
         if ((IsDragging || _slots.HasClicks) && @event is InputEventMouseMotion motion)
             _draggedItem.Position = MakeCanvasPositionLocal(motion.Position);
 
-        if (@event is InputEventMouseButton wheel && _input.QueueWheel(wheel))
+        if (@event.IsPressed() && _input.QueueWheel(@event, _slots))
             GetViewport().SetInputAsHandled();
     }
 
-    public override void _UnhandledKeyInput(InputEvent @event)
+    public override void _UnhandledInput(InputEvent @event)
     {
-        if (!IsVisibleInTree() || @event is not InputEventKey { Pressed: true, Echo: false } key)
+        if (@event is not (InputEventKey or InputEventMouseButton) || !IsVisibleInTree() ||
+            !@event.IsPressed() || @event.IsEcho())
             return;
 
-        var code = key.PhysicalKeycode != Key.None ? key.PhysicalKeycode : key.Keycode;
-        if (code is Key.Quoteleft or Key.Asciitilde)
+        if (GameInput.IsPressed(@event, GameInput.ToggleInventory))
             Toggle();
-        else if (!_input.QueueNumber(code))
+        else if (!_input.QueueSelection(@event, _slots))
             return;
 
         GetViewport().SetInputAsHandled();
@@ -121,16 +128,25 @@ public partial class Inventory : Control
 
     public void ApplyPendingInput()
     {
-        if (!_input.Apply(_slots))
-            return;
-
-        _draggedItem.Texture = _slots.Dragged?.Icon;
-        QueueRedraw();
+        bool refresh = true;
+        try
+        {
+            refresh = _input.Apply(_slots);
+        }
+        finally
+        {
+            // 订阅异常发生时槽位和拖拽状态可能已经提交。
+            if (refresh)
+            {
+                _draggedItem.Texture = _slots.Dragged?.Icon;
+                QueueRedraw();
+            }
+        }
     }
 
     public override void _GuiInput(InputEvent @event)
     {
-        if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click ||
+        if (_slots.IsCommitting || @event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click ||
             !new Rect2(Vector2.Zero, Size).HasPoint(click.Position))
             return;
 
@@ -161,10 +177,10 @@ public partial class Inventory : Control
     {
         DrawRect(new Rect2(Vector2.Zero, Size), _background);
         var scale = GetViewportTransform().Scale;
-        int rows = _expanded ? _rows : 1;
+        int rows = _expanded ? _slots.Rows : 1;
         for (int row = 0; row < rows; row++)
         {
-            for (int column = 0; column < _input.Columns; column++)
+            for (int column = 0; column < _slots.Columns; column++)
             {
                 var rect = GetSlotRect(column, row, scale);
                 if (_slots[row, column] is Item item)

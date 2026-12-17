@@ -3,14 +3,26 @@ using System.Collections.Generic;
 
 namespace GameApplication;
 
-public sealed class InventorySlots(int rows, int columns)
+public sealed class InventorySlots
 {
-    private readonly Item?[,] _items = new Item?[rows, columns];
+    private readonly Item?[,] _items;
     private readonly List<(int Row, int Column, bool Expanded)> _clicks = [];
+    private readonly CommitQueue<Item?> _notifications = new();
     private Action<Item?>? _equip;
+
+    public InventorySlots(int rows, int columns)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
+        _items = new Item?[rows, columns];
+    }
+
+    public int Rows => _items.GetLength(0);
+    public int Columns => _items.GetLength(1);
 
     // 装备提交只有一个接收方，事件仅通知已经提交的结果。
     public event Action<Item?>? EquipmentChanged;
+    public bool IsCommitting { get; private set; }
     public int Selected { get; private set; }
     public Item? Equipped => _items[0, Selected];
     public Item? Dragged { get; private set; }
@@ -19,34 +31,61 @@ public sealed class InventorySlots(int rows, int columns)
 
     public void BindEquipment(Action<Item?> equip)
     {
-        if (_equip != null)
-            throw new InvalidOperationException("Equipment already bound");
-        equip(Equipped);
+        ArgumentNullException.ThrowIfNull(equip);
+        if (_equip != null || IsCommitting)
+            throw new InvalidOperationException("Equipment already bound or binding");
+        CommitEquipment(equip, Equipped);
         _equip = equip;
+    }
+
+    // 更新角色外观会同步触发 Godot 信号。接收方返回前禁止改写槽位，提交后的通知仍允许换装。
+    private void CommitEquipment(Action<Item?>? equip, Item? item)
+    {
+        if (equip == null)
+            return;
+
+        IsCommitting = true;
+        try
+        {
+            equip(item);
+        }
+        finally
+        {
+            IsCommitting = false;
+        }
     }
 
     public void SetItem(int row, int column, Item? item)
     {
-        if (_items[row, column] == item)
+        if (IsCommitting || _items[row, column] == item)
             return;
 
         bool selected = row == 0 && column == Selected;
         if (selected)
-            _equip?.Invoke(item);
+            CommitEquipment(_equip, item);
         _items[row, column] = item;
         if (selected)
-            EquipmentChanged?.Invoke(item);
+            _notifications.Publish(EquipmentChanged, item);
     }
 
     public void QueueClick(int row, int column, bool expanded)
     {
+        if (IsCommitting || row < 0 || row >= Rows || column < 0 || column >= Columns || (!expanded && row != 0))
+            return;
         _clicks.Add((row, column, expanded));
+    }
+
+    private void ValidateColumn(int column)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(column);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(column, Columns);
     }
 
     public void ClearClicks() => _clicks.Clear();
 
     public (Item? Equipped, bool IsDragging) Preview(int column)
     {
+        ValidateColumn(column);
         if (!HasClicks)
             return (_items[0, column], Dragged != null);
 
@@ -58,6 +97,10 @@ public sealed class InventorySlots(int rows, int columns)
 
     public void ApplyInput(int column)
     {
+        if (IsCommitting)
+            return;
+
+        ValidateColumn(column);
         // 在副本上结算交换，拒绝装备时仅消费点击，保留原槽位和拖拽物品。
         var items = HasClicks ? (Item?[,])_items.Clone() : _items;
         var (selected, dragged) = ResolveClicks(items, column);
@@ -65,14 +108,14 @@ public sealed class InventorySlots(int rows, int columns)
         var next = items[0, selected];
         bool changed = Equipped != next;
         if (changed)
-            _equip?.Invoke(next);
+            CommitEquipment(_equip, next);
 
         if (items != _items)
             Array.Copy(items, _items, items.Length);
         Selected = selected;
         Dragged = dragged;
         if (changed)
-            EquipmentChanged?.Invoke(next);
+            _notifications.Publish(EquipmentChanged, next);
     }
 
     private (int Selected, Item? Dragged) ResolveClicks(Item?[,] items, int selected)

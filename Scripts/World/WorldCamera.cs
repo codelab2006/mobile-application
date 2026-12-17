@@ -35,10 +35,10 @@ public partial class WorldCamera : Camera2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_world == null || @event is not InputEventMouseButton { Pressed: true, CtrlPressed: true } wheel)
+        if (_world == null || !@event.IsPressed())
             return;
 
-        float steps = WheelInput.Steps(wheel);
+        float steps = WheelInput.Steps(@event, GameInput.ZoomIn, GameInput.ZoomOut);
         if (steps == 0)
             return;
 

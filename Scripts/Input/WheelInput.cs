@@ -4,15 +4,14 @@ namespace GameApplication;
 
 public static class WheelInput
 {
-    // 向上为正。部分鼠标只报告方向，不提供滚动幅度。
-    public static float Steps(InputEventMouseButton button)
+    public static float Steps(InputEvent input, StringName positive, StringName negative, bool mapOpen = false)
     {
-        float amount = float.IsFinite(button.Factor) && button.Factor > 0 ? button.Factor : 1f;
-        return button.ButtonIndex switch
-        {
-            MouseButton.WheelUp => amount,
-            MouseButton.WheelDown => -amount,
-            _ => 0
-        };
+        float amount = input is InputEventMouseButton button ? Amount(button) : 1f;
+        if (GameInput.IsPressed(input, positive, mapOpen))
+            return amount;
+        return GameInput.IsPressed(input, negative, mapOpen) ? -amount : 0;
     }
+
+    private static float Amount(InputEventMouseButton button) =>
+        float.IsFinite(button.Factor) && button.Factor > 0 ? button.Factor : 1f;
 }

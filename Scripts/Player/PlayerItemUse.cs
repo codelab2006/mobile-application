@@ -7,10 +7,15 @@ public sealed class PlayerItemUse(Player player, PlayerVisual visual, ItemLight 
     private readonly ItemUsePlayback _playback = new();
     private Item? _equipped;
 
+    public bool IsPlaying => _playback.Current != null;
+
+    public void StopRepeating() => _playback.StopRepeating();
+
     public void Equip(Item? item)
     {
-        // 光色校验失败时保留原装备和正在播放的动作。
-        light.SetLightSource(item as ILightSource);
+        // 显示和光源校验都通过后才能取消旧动作。
+        item?.ValidateDisplay();
+        light.SetLightSource(item as ILightSource, cellSize: cellSize);
         _playback.Cancel();
         _equipped = item;
         visual.Equip(item, _playback);
@@ -19,11 +24,7 @@ public sealed class PlayerItemUse(Player player, PlayerVisual visual, ItemLight 
     public bool TryUse(Vector2 target, ItemActionSlot slot)
     {
         var action = _equipped?.GetAction(slot);
-        if (action == null || !_playback.RequestUse(action, Context(target), held: false))
-            return false;
-
-        visual.RefreshPose();
-        return true;
+        return action != null && Request(action, target, held: false);
     }
 
     public void Hold(Vector2 target, ItemActionSlot slot, bool clicked)
@@ -34,12 +35,27 @@ public sealed class PlayerItemUse(Player player, PlayerVisual visual, ItemLight 
         // 点击已经尝试过启动动作，失败时不以当前鼠标位置再试一次。
         if (clicked && _playback.Current != action)
             return;
-        if (_playback.RequestUse(action, Context(target), held: true))
-            visual.RefreshPose();
+        Request(action, target, held: true);
+    }
+
+    private bool Request(ItemUseAction action, Vector2 target, bool held)
+    {
+        bool committed = true;
+        try
+        {
+            committed = _playback.RequestUse(action, Context(target), held);
+            return committed;
+        }
+        finally
+        {
+            // 放置通知可能在提交动作后抛出异常。
+            if (committed)
+                visual.RefreshPose();
+        }
     }
 
     public bool Advance(float delta) => _playback.Advance(delta);
 
     private ItemUseContext Context(Vector2 target) =>
-        new(player, target, (Vector2I)(target / cellSize).Floor());
+        new(player, target, World.PositionToCell(target, cellSize));
 }

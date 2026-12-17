@@ -1,3 +1,4 @@
+using System;
 using Godot;
 
 namespace GameApplication;
@@ -13,9 +14,12 @@ public sealed class TorchDefinition
 
     public int AtlasRow { get; }
     public Color LightColor { get; }
+    public LightSettings Settings { get; }
 
-    private TorchDefinition(int atlasRow, Color lightColor)
+    public TorchDefinition(int atlasRow, Color lightColor, LightSettings? settings = null)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(atlasRow);
+        Settings = settings ?? LightSettings.Default;
         AtlasRow = atlasRow;
         LightColor = lightColor;
     }

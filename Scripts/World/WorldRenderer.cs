@@ -27,7 +27,7 @@ public partial class WorldRenderer : Node2D
         // 将视口转换到地形局部坐标，计入背景贴图超出格子的部分。
         var view = GetGlobalTransformWithCanvas().AffineInverse() * GetViewportRect();
         var area = view.Grow(_backgroundPadding);
-        var first = (Vector2I)(area.Position / world.CellSize).Floor();
+        var first = world.PositionToCell(area.Position);
         var end = (Vector2I)(area.End / world.CellSize).Ceil();
         return new Rect2I(first, end - first)
             .Intersection(new Rect2I(0, 0, world.Columns, world.Rows));
@@ -57,7 +57,7 @@ public partial class WorldRenderer : Node2D
                 if (!tile.IsDefined)
                     continue;
 
-                var position = offset + new Vector2(column, row) * world.CellSize;
+                var position = offset + world.CellToPosition(new Vector2I(column, row));
                 DrawTextureRectRegion(_atlases[tile.Atlas], new Rect2(position, size), _atlases.Region(tile));
             }
         }

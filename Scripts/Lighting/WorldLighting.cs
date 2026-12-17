@@ -44,7 +44,7 @@ public partial class WorldLighting : CanvasLayer
         _sky.Initialize(world, cloudLayers);
         PlacedLights = new PlacedLightMap();
         AddChild(PlacedLights);
-        PlacedLights.Initialize(_ambient, palette);
+        PlacedLights.Initialize(world, _ambient, palette);
 #if DEBUG
         _hand = hand;
 #endif
@@ -66,6 +66,6 @@ public partial class WorldLighting : CanvasLayer
         var view = GetViewport().CanvasTransform.AffineInverse() * viewport;
         _ambient.SetShaderParameter("daylight", _sky.UpdateSky(world, view, delta));
         _lightMap.Update(world, view, _ambient);
-        PlacedLights.UpdateView(world, view);
+        PlacedLights.UpdateView(view);
     }
 }

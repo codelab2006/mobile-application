@@ -13,6 +13,7 @@ public sealed class Torch : Item, ILightSource, IPlaceable
     public PlacementDefinition Placement => Definition;
     public override ItemUseAction SecondaryAction { get; }
     public int AtlasRow { get; }
+    public LightSettings Settings { get; }
     public Color LightColor { get; }
     public override ItemUseAction UseAction { get; } = ItemUseAction.Swing(new ItemPose(8, 18, 100));
 
@@ -22,6 +23,7 @@ public sealed class Torch : Item, ILightSource, IPlaceable
             visibleInAir: true)
     {
         Frames.SetAnimationSpeed("default", 1.0 / 0.18);
+        Settings = definition.Settings;
         AtlasRow = definition.AtlasRow;
         LightColor = definition.LightColor;
         SecondaryAction = ItemUseAction.Place(this, new ItemPose(10, 8, 60));

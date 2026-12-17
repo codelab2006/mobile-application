@@ -4,6 +4,7 @@ namespace GameApplication;
 public sealed class ItemUsePlayback
 {
     private int _version;
+    private int _repeatVersion;
     private double _phase;
     private int _frame;
     private ItemUseContext _context;
@@ -21,16 +22,19 @@ public sealed class ItemUsePlayback
     {
         // 开始回调可能换装、取消或启动另一个动作，外层请求不能覆盖新状态。
         int version = _version;
-        if (!action.TryBegin(context) || version != _version)
-            return false;
+        return action.Effect.TryBegin(context, () =>
+        {
+            if (version != _version)
+                return false;
 
-        _repeat = null;
-        _version++;
-        Current = action;
-        _context = context;
-        _phase = 0;
-        _frame = 0;
-        return true;
+            _repeat = null;
+            _version++;
+            Current = action;
+            _context = context;
+            _phase = 0;
+            _frame = 0;
+            return true;
+        });
     }
 
     // 连用意图只在本次物理更新有效，移入界面或松键后不排队补播。
@@ -43,15 +47,27 @@ public sealed class ItemUsePlayback
             return Begin(action, context);
         }
 
-        bool started = TryStart(action, context);
-        _repeat = action.RepeatWhileHeld && Current == action ? context : null;
-        return started;
+        // 另一操作仍在按住时，不覆盖当前动作已经记录的连用请求。
+        if (Current != null && Current != action)
+            return false;
+        int repeatVersion = _repeatVersion;
+        bool committed = TryStart(action, context);
+        if (repeatVersion == _repeatVersion && Current == action && action.RepeatWhileHeld)
+            _repeat = context;
+        return committed;
+    }
+
+    // 完成回调中可能同步暂停。已取出的本帧连用请求也必须失效。
+    public void StopRepeating()
+    {
+        _repeatVersion++;
+        _repeat = null;
     }
 
     public void Cancel()
     {
         _version++;
-        _repeat = null;
+        StopRepeating();
         Current = null;
         _context = default;
     }
@@ -67,13 +83,14 @@ public sealed class ItemUsePlayback
             var context = _context;
             Current = null;
             _context = default;
+            var repeat = _repeat;
+            _repeat = null;
+            int version = _version;
+            int repeatVersion = _repeatVersion;
             action.Complete(context);
-            // 完成回调可能换装，此时 Cancel 已清除连用请求。
-            if (_repeat is ItemUseContext nextContext)
-            {
-                _repeat = null;
+            // 回调换装、取消或启动其他动作后，旧的连用请求失效。
+            if (_version == version && _repeatVersion == repeatVersion && repeat is ItemUseContext nextContext)
                 TryStart(action, nextContext);
-            }
             return true;
         }
 

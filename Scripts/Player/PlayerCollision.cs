@@ -10,6 +10,7 @@ public sealed class PlayerCollision
     private readonly World _world;
     private Vector2 _lastPhysicsPosition;
     private int _terrainRevision;
+    private bool _lastMoveGrounded;
 
     public Vector2 Feet => _body.GlobalPosition + Vector2.Down * (_shape.Size.Y / 2);
 
@@ -31,7 +32,7 @@ public sealed class PlayerCollision
     public bool OverlapsCell(Vector2I cell)
     {
         var bounds = new Rect2(_body.Position - _shape.Size / 2, _shape.Size);
-        return bounds.Intersects(new Rect2(cell * _world.CellSize, Vector2.One * _world.CellSize));
+        return bounds.Intersects(_world.CellBounds(cell));
     }
 
     public void StepPixel(Vector2 offset)
@@ -42,10 +43,10 @@ public sealed class PlayerCollision
 
     public bool HasSupport()
     {
-        // 仅复查上次实际接地的支撑。地形变化不能把吸附范围内的空中角色判为落地。
-        if (!_body.IsOnFloor())
+        // 重挂会清空引擎的接地标记。只允许上次实际接地的角色重新探测支撑。
+        if (!_lastMoveGrounded)
             return false;
-        if (_lastPhysicsPosition == _body.GlobalPosition && _terrainRevision == _world.Revision)
+        if (_body.IsOnFloor() && _lastPhysicsPosition == _body.GlobalPosition && _terrainRevision == _world.Revision)
             return true;
 
         return _body.TestMove(_body.GlobalTransform, Vector2.Down * _body.SafeMargin * 2);
@@ -81,6 +82,7 @@ public sealed class PlayerCollision
         if (_body.IsOnCeiling() && _body.Velocity.Y < 0)
             _body.Velocity = new Vector2(_body.Velocity.X, 0);
 
+        _lastMoveGrounded = _body.IsOnFloor();
         _lastPhysicsPosition = _body.GlobalPosition;
         _terrainRevision = _world.Revision;
     }

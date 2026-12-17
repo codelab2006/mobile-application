@@ -21,15 +21,18 @@ public sealed class AmbientLightMap
     {
         // 按最慢的背景墙衰减预留传播范围，视口之外的光源也能照进画面。
         int reach = Mathf.CeilToInt(Mathf.Log(_minimum / _surface) / Mathf.Log(TerrainMaterials.WallDecay));
-        var start = (Vector2I)(view.Position / world.CellSize).Floor();
+        var start = world.PositionToCell(view.Position);
         var size = (Vector2I)(view.Size / world.CellSize).Ceil() + Vector2I.One;
         var required = new Rect2I(start, size).Grow(reach + 1);
-        if (_revision == world.Revision && _bounds.Encloses(required))
+        if (_bounds.Encloses(required) && !world.HasChangesSince(_bounds, _revision))
+        {
+            _revision = world.Revision;
             return;
+        }
 
         // 多缓存八格，避免镜头每移动一格就重新传播。
         _bounds = required.Grow(8);
-        _revision = world.Revision;
+        _revision = -1;
         int width = _bounds.Size.X;
         int height = _bounds.Size.Y;
         int count = width * height;
@@ -59,8 +62,9 @@ public sealed class AmbientLightMap
         else
             _texture.Update(image);
 
-        var origin = _bounds.Position * world.CellSize;
+        var origin = world.CellToPosition(_bounds.Position);
         material.SetShaderParameter("map_rect", new Vector4(origin.X, origin.Y, width * world.CellSize, height * world.CellSize));
+        _revision = world.Revision;
     }
 
     private static bool IsAir(World world, int row, int column)

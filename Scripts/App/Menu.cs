@@ -13,6 +13,12 @@ public partial class Menu : Control
         GetNode<Button>("Actions/Exit").Pressed += ExitGame;
     }
 
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is not (InputEventKey or InputEventMouse))
+            GetViewport().SetInputAsHandled();
+    }
+
     private void StartGame()
     {
         var error = GetTree().ChangeSceneToFile("res://Scenes/Game.tscn");

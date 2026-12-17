@@ -5,35 +5,34 @@ namespace GameApplication;
 
 public sealed class InventoryInput
 {
-    private readonly Key[] _numberKeys =
-    [
-        Key.Key1, Key.Key2, Key.Key3, Key.Key4, Key.Key5,
-        Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0
-    ];
-
     private int _rightmostKey = -1;
     private double _wheelSteps;
 
-    public int Columns => _numberKeys.Length;
-
-    public bool QueueNumber(Key code)
+    public bool QueueSelection(InputEvent input, InventorySlots slots)
     {
-        int index = Array.IndexOf(_numberKeys, code);
-        if (index < 0)
-            return false;
-
-        _rightmostKey = Math.Max(_rightmostKey, index);
-        return true;
+        for (int i = 0; i < Math.Min(slots.Columns, GameInput.SlotCount); i++)
+        {
+            if (!GameInput.IsSlotPressed(input, i))
+                continue;
+            // 换装信号同步投递的选格事件仍由背包消费，但不能进入下一帧。
+            if (!slots.IsCommitting)
+                _rightmostKey = Math.Max(_rightmostKey, i);
+            return true;
+        }
+        return false;
     }
 
-    public bool QueueWheel(InputEventMouseButton wheel)
+    public bool QueueWheel(InputEvent input, InventorySlots slots)
     {
-        if (!wheel.Pressed || wheel.CtrlPressed)
+        if (GameInput.IsPressed(input, GameInput.ZoomIn) || GameInput.IsPressed(input, GameInput.ZoomOut))
             return false;
 
-        float steps = WheelInput.Steps(wheel);
+        float steps = WheelInput.Steps(input, GameInput.PreviousSlot, GameInput.NextSlot);
         if (steps == 0)
             return false;
+
+        if (slots.IsCommitting)
+            return true;
 
         _wheelSteps -= steps;
         // 例如 0.9f + 0.1f 在双精度累计后可能略小于一格。
@@ -51,19 +50,19 @@ public sealed class InventoryInput
     }
 
     // 预览与提交共用顺序：最右数字键、滚轮、槽位点击。
-    private int TargetColumn(int selected) =>
-        Mathf.PosMod((_rightmostKey >= 0 ? _rightmostKey : selected)
-            + (int)(Math.Truncate(_wheelSteps) % Columns), Columns);
+    private int TargetColumn(InventorySlots slots) =>
+        Mathf.PosMod((_rightmostKey >= 0 ? _rightmostKey : slots.Selected)
+            + (int)(Math.Truncate(_wheelSteps) % slots.Columns), slots.Columns);
 
     public (Item? Equipped, bool IsDragging) Preview(InventorySlots slots) =>
-        slots.Preview(TargetColumn(slots.Selected));
+        slots.Preview(TargetColumn(slots));
 
     public bool Apply(InventorySlots slots)
     {
-        if (_rightmostKey < 0 && Math.Abs(_wheelSteps) < 1 && !slots.HasClicks)
+        if (slots.IsCommitting || (_rightmostKey < 0 && Math.Abs(_wheelSteps) < 1 && !slots.HasClicks))
             return false;
 
-        int column = TargetColumn(slots.Selected);
+        int column = TargetColumn(slots);
         _rightmostKey = -1;
         _wheelSteps %= 1;
         slots.ApplyInput(column);

@@ -28,6 +28,28 @@ public partial class CoreRules
         Check(view.Zoom == initial && view.CellAt(size / 2).IsEqualApprox(mapSize / 2), "Back to overview");
     }
 
+    private async Task TestSkyRendering()
+    {
+        var viewport = new SubViewport { Size = new Vector2I(16, 16), RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        AddChild(viewport);
+        var sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/Sky.gdshader") };
+        sky.SetShaderParameter("sky_top", Colors.Red);
+        sky.SetShaderParameter("horizon", Colors.Blue);
+        viewport.AddChild(new ColorRect { Size = viewport.Size, Material = sky });
+        foreach (int row in new[] { 0, 1 })
+        {
+            var world = new World(new WorldSettings(2, 2, 16, horizonRow: row));
+            sky.SetShaderParameter("horizon_ratio", (float)world.HorizonY / world.Height);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var frame = viewport.GetTexture().GetImage();
+            var top = frame.GetPixel(8, 0);
+            var bottom = frame.GetPixel(8, 15);
+            Check(bottom.IsEqualApprox(Colors.Blue) && (row == 0 ? top.IsEqualApprox(Colors.Blue) : top.R > 0.9f && top.B < 0.1f),
+                $"Sky gradient at horizon row {row}");
+        }
+        viewport.QueueFree();
+    }
+
     private async Task TestTerrainRendering()
     {
         var atlases = await GameResources.LoadAtlasesAsync(GetTree());
@@ -37,9 +59,10 @@ public partial class CoreRules
         using var region = image.GetRegion(atlases.Region(stone));
         Check(region.GetUsedRect().HasArea() && stone.IsSolid, "Solid stone has visible pixels");
 
-        // 仅清空测试副本的石块格，泥土格仍需通过校验。
-        image.FillRect(atlases.Region(stone), Colors.Transparent);
-        using var transparent = ImageTexture.CreateFromImage(image);
+        // 无头渲染可能复用纹理的 Image，不能污染后续场景加载的缓存。
+        using var copy = (Image)image.Duplicate();
+        copy.FillRect(atlases.Region(stone), Colors.Transparent);
+        using var transparent = ImageTexture.CreateFromImage(copy);
         try
         {
             _ = new TerrainAtlases(atlases[TerrainAtlas.Backdrop], atlases[TerrainAtlas.Background], transparent);
@@ -70,6 +93,27 @@ public partial class CoreRules
 
     private static void TestTerrain(World world)
     {
+        var editWorld = new World(new WorldSettings(10, 10, 16));
+        var blocked = new Vector2I(2, 2);
+        var editor = new TerrainEditor(editWorld, cell => cell == blocked);
+        for (int i = 0; i < 3; i++)
+            editor.Advance(blocked);
+        Check(editWorld[2, 2].BG == UnitBG.Dirt && !editWorld.IsSolid(2, 2), "Player blocks foreground only");
+        editor.Remove(blocked);
+        Check(editWorld[2, 2].BG == UnitBG.None && editWorld.HasTerrain(2, 2), "Editor removes one layer");
+        var custom = new World(new WorldSettings(80, 80, 7));
+        var cell = new Vector2I(4, 2);
+        Check(custom.PositionToCell(new Vector2(-0.1f, 7)) == new Vector2I(-1, 1) &&
+            custom.CellToPosition(cell) == new Vector2(28, 14) && custom.CellCenter(cell) == new Vector2(31.5f, 17.5f) &&
+            custom.PositionToCell(custom.CellCenter(cell)) == cell &&
+            custom.CellBounds(cell) == new Rect2(28, 14, 7, 7), "Cell coordinates and odd sizes");
+        var area = new Rect2I(31, 31, 2, 2);
+        custom.AddLayer(0, 70);
+        Check(!custom.HasChangesSince(area, 0), "Distant edits preserve cache");
+        custom.AddLayer(32, 32);
+        Check(custom.HasChangesSince(area, 0) && !custom.HasChangesSince(area, custom.Revision),
+            "Change across chunk boundary invalidates cache");
+
         var stoneWall = TerrainLayer.Background(UnitBG.Stone);
         var stone = TerrainLayer.Foreground(UnitFG.Stone);
         Check(!world.TryAddLayer(2, 2, default) &&
@@ -89,6 +133,12 @@ public partial class CoreRules
         world.CellChanged += map.RefreshCell;
         map.RevealAround(Vector2I.Zero);
         Check(map.UploadChanges() && !map.UploadChanges(), "Reveal top left");
+        map.MarkDetached();
+        world.CellChanged -= map.RefreshCell;
+        world.AddLayer(6, 6);
+        map.RefreshChanges();
+        Check(map.UploadChanges(), "Reattach synchronizes explored cells edited offline");
+        world.CellChanged += map.RefreshCell;
         world.AddLayer(7, 7);
         Check(map.UploadChanges(), "Refresh explored corner");
         world.AddLayer(7, 8);
@@ -107,6 +157,18 @@ public partial class CoreRules
         var mask = new TerrainLightMask();
         var center = new Vector2I(50, world.HorizonRow - 1);
         byte[] pixels = mask.Build(world, center, 10, LightSettings.Default.WallDepth);
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                mask.Build(world, center, 25000, 5);
+                Check(false, "Reject oversized light mask");
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                Check(mask.Build(world, center, 10, 5) == pixels, "Rejected mask preserves working buffer");
+            }
+        }
         int source = pixels.Length / 2;
         int width = TerrainLightMask.WidthForRadius(10);
         for (int depth = 1; depth <= 6; depth++)

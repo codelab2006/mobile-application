@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
+using Godot;
 
 namespace GameApplication;
 
 public sealed class World
 {
     private readonly WorldUnit[,] _units;
+    private readonly Dictionary<Vector2I, int> _chunkRevisions = [];
+    private static readonly int ChunkSize = 32;
 
     public event Action<int, int>? CellChanged;
 
@@ -28,6 +32,35 @@ public sealed class World
         HorizonRow = settings.HorizonRow;
         CellSize = settings.CellSize;
         Placement = new WorldPlacement(this);
+    }
+
+    // 格坐标 X 为列，Y 为行。负坐标也向下取整，边界由调用者判断。
+    public Vector2I PositionToCell(Vector2 position) => PositionToCell(position, CellSize);
+    public static Vector2I PositionToCell(Vector2 position, int cellSize) => (Vector2I)(position / cellSize).Floor();
+    public Vector2 CellToPosition(Vector2I cell) => (Vector2)cell * CellSize;
+    public Vector2 CellCenter(Vector2I cell) => CellToPosition(cell) + Vector2.One * (CellSize / 2f);
+    public Rect2 CellBounds(Vector2I cell) => new(CellToPosition(cell), Vector2.One * CellSize);
+    public Rect2 CellBounds(Rect2I cells) => new(CellToPosition(cells.Position), (Vector2)cells.Size * CellSize);
+
+    public static Vector2I ChunkAt(Vector2I cell) => cell / ChunkSize;
+
+    public bool HasChangesSince(Rect2I cells, int revision)
+    {
+        if (revision == Revision)
+            return false;
+        if (revision < 0 || revision > Revision)
+            return true;
+
+        var area = cells.Intersection(new Rect2I(0, 0, Columns, Rows));
+        if (!area.HasArea())
+            return false;
+        var first = ChunkAt(area.Position);
+        var last = ChunkAt(area.End - Vector2I.One);
+        for (int y = first.Y; y <= last.Y; y++)
+            for (int x = first.X; x <= last.X; x++)
+                if (_chunkRevisions.GetValueOrDefault(new Vector2I(x, y)) > revision)
+                    return true;
+        return false;
     }
 
     public bool HasTerrain(int row, int column)
@@ -125,7 +158,10 @@ public sealed class World
     {
         _units[row, column] = unit;
         Revision++;
-        CellChanged?.Invoke(row, column);
+        _chunkRevisions[ChunkAt(new Vector2I(column, row))] = Revision;
+        var notifications = new CommitNotifications();
+        notifications.Send(CellChanged, row, column);
+        notifications.ThrowIfFailed();
     }
 
     public bool Contains(int row, int column)

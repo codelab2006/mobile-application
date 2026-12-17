@@ -58,6 +58,9 @@ public partial class PlayerVisual : Sprite2D
 
     public void ApplyAppearance(PlayerAppearance appearance)
     {
+        ArgumentNullException.ThrowIfNull(appearance);
+        // 贴图可能在外观创建后释放，写入第一个部件前先检查整套外观。
+        appearance.Validate();
         SetTexture(_head, appearance.Head);
         SetTexture(_body, appearance.Body);
         SetTexture(_backHand, appearance.Hand);

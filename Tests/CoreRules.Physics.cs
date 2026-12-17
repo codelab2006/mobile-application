@@ -68,7 +68,7 @@ public partial class CoreRules
 
         int ground = world.HorizonRow;
         // 脚底离地 0.5 像素，仍处于下落状态。远处编辑不应提前触发跳跃。
-        foreach (bool edit in new[] { false, true })
+        foreach (var (edit, reattach) in new[] { (false, false), (true, false), (true, true) })
         {
             player.Position = new Vector2(1200, world.HorizonY - 100);
             player.Velocity = Vector2.Zero;
@@ -77,13 +77,27 @@ public partial class CoreRules
             player.Velocity = Vector2.Down * 170;
             await Tick(1);
             Check(!player.IsOnFloor() && player.Velocity.Y == 180, "Falling just above ground");
+            if (reattach)
+                RemoveChild(player);
             if (edit)
                 world.AddLayer(0, 0);
-            Input.ActionPress("jump");
+            if (reattach)
+                AddChild(player);
+            SendKey(GetViewport(), Key.Space, true);
             await Tick(1);
-            Input.ActionRelease("jump");
-            Check(player.IsOnFloor() && player.Velocity.Y == 0, $"No early jump, edit={edit}");
+            SendKey(GetViewport(), Key.Space, false);
+            Check(player.IsOnFloor() && player.Velocity.Y == 0, $"No early jump, edit={edit}, reattach={reattach}");
         }
+
+        await Land(87);
+        RemoveChild(player);
+        world.RemoveLayer(ground, 86);
+        world.RemoveLayer(ground, 87);
+        AddChild(player);
+        SendKey(GetViewport(), Key.Space, true);
+        SendKey(GetViewport(), Key.Space, false);
+        await Tick(1);
+        Check(player.Velocity.Y > 0, "Removed support while detached prevents jump");
 
         await Land(90);
         world.RemoveLayer(ground, 90);
@@ -97,24 +111,41 @@ public partial class CoreRules
         Input.ParseInputEvent(new InputEventKey { Keycode = Key.Right });
         Input.FlushBufferedEvents();
         Check(player.Position.X > 90 * world.CellSize + 11.5f, "Pixel step cleared platform");
-        Input.ActionPress("jump");
+        SendKey(GetViewport(), Key.Space, true);
         await Tick(1);
-        Input.ActionRelease("jump");
+        SendKey(GetViewport(), Key.Space, false);
         Check(player.Velocity.Y > 0 && !player.IsOnFloor(), "No jump after stepping off platform");
 
         await Land(100);
         world.RemoveLayer(ground, 99);
         world.RemoveLayer(ground, 100);
-        Input.ActionPress("jump");
+        SendKey(GetViewport(), Key.Space, true);
         await Tick(1);
-        Input.ActionRelease("jump");
+        SendKey(GetViewport(), Key.Space, false);
         Check(player.Velocity.Y > 0 && !player.IsOnFloor(), "Removed support cannot launch a jump");
+
+        await Land(105);
+        var torch = Torch.CreateYellow(GD.Load<Texture2D>("res://Assets/Items/torches.png"),
+            GD.Load<Texture2D>("res://Assets/Player/player-hold-hand-extended-2.png"));
+        var dig = new ItemUseAction(default, false, 60, [0], _ =>
+        {
+            world.RemoveLayer(ground, 104);
+            world.RemoveLayer(ground, 105);
+        });
+        player.Equip(new TargetProbe(torch, dig));
+        Check(player.TryUseItem(player.Position, ItemActionSlot.Primary), "Begin digging under player");
+        SendKey(GetViewport(), Key.Space, true);
+        await Tick(1);
+        SendKey(GetViewport(), Key.Space, false);
+        Check(!world.IsSolid(ground, 104) && !world.IsSolid(ground, 105) &&
+            player.Velocity.Y > 0 && !player.IsOnFloor(), "Completion removes support before jump");
+        player.Equip(null);
 
         await Land(110);
         world.RemoveLayer(ground, 110);
-        Input.ActionPress("jump");
+        SendKey(GetViewport(), Key.Space, true);
         await Tick(1);
-        Input.ActionRelease("jump");
+        SendKey(GetViewport(), Key.Space, false);
         Check(player.Velocity.Y < 0, "Remaining support allows a jump");
 
         async Task Obstacle(int column, bool high, bool ceiling)
@@ -126,9 +157,9 @@ public partial class CoreRules
                 Fill(world, ground - 5, column);
             await Land(column);
             var start = player.Position;
-            Input.ActionPress("move_right");
+            SendKey(GetViewport(), Key.D, true);
             await Tick(14);
-            Input.ActionRelease("move_right");
+            SendKey(GetViewport(), Key.D, false);
             if (high || ceiling)
                 Check(player.Position.X <= start.X + 4.6f && player.Position.Y > start.Y - 1,
                     $"Blocked step high={high} ceiling={ceiling}");

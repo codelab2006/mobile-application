@@ -6,6 +6,7 @@ namespace GameApplication;
 public partial class WorldMap : Control
 {
     private readonly Color _background = Color.FromHtml("11161d");
+    private Func<GamePause> _getPause = null!;
     private GamePause _pause = null!;
     private IDisposable? _pauseRequest;
     private World? _world;
@@ -16,36 +17,116 @@ public partial class WorldMap : Control
     private Vector2 _dragDelta;
     private bool _zoomed;
     private bool _closing;
+    private bool _syncingVisibility;
+    private bool _visibilityPending;
 
-    public override void _Ready()
+    public override void _EnterTree()
     {
         Resized += ResizeView;
         GetWindow().FocusExited += ResetDrag;
+        if (_world != null)
+            Attach(_world);
     }
 
     public void Initialize(World world, Player player, GamePause pause)
     {
-        _pause = pause;
+        Initialize(world, player, () => pause);
+    }
+
+    public void Initialize(World world, Player player, Func<GamePause> getPause)
+    {
+        _getPause = getPause;
         _world = world;
         _player = player;
         _view = new MapView(new Vector2(world.Columns, world.Rows), Size);
         _terrain = new MapTerrain(world);
+        if (IsInsideTree())
+            Attach(world);
+    }
+
+    private void Attach(World world)
+    {
+        _pause = _getPause();
         world.CellChanged += _terrain.RefreshCell;
+        _terrain.RefreshChanges();
+        ResizeView();
+        VisibilityChanged += SyncVisibility;
+        SyncVisibility();
         Reveal(world);
+    }
+
+    private void SyncVisibility()
+    {
+        if (_syncingVisibility)
+        {
+            _visibilityPending = true;
+            return;
+        }
+
+        _syncingVisibility = true;
+        try
+        {
+            ApplyVisibility();
+            // 暂停通知可能同步改变显隐。请求完成后复查一次，反复切换留到下一帧。
+            if (_visibilityPending)
+                ApplyVisibility();
+        }
+        finally
+        {
+            _syncingVisibility = false;
+        }
+    }
+
+    private void ApplyVisibility()
+    {
+        _visibilityPending = false;
+        if (IsVisibleInTree())
+        {
+            _pauseRequest ??= _pause.Request();
+            if (!IsInsideTree())
+            {
+                ReleasePause();
+                return;
+            }
+            QueueRedraw();
+            return;
+        }
+
+        // 父层临时隐藏时保留地图开关状态，已请求关闭的地图则立即完成关闭。
+        FinishClose();
+        ResetDrag();
+        ReleasePause();
     }
 
     public override void _ExitTree()
     {
+        Resized -= ResizeView;
         GetWindow().FocusExited -= ResetDrag;
+        ResetDrag();
+        FinishClose();
         if (_world != null)
+        {
+            VisibilityChanged -= SyncVisibility;
             _world.CellChanged -= _terrain.RefreshCell;
+            _terrain.MarkDetached();
+        }
         ReleasePause();
+    }
+
+    private void FinishClose()
+    {
+        if (!_closing)
+            return;
+
+        _closing = false;
+        Hide();
     }
 
     private void ReleasePause()
     {
-        _pauseRequest?.Dispose();
+        var request = _pauseRequest;
         _pauseRequest = null;
+        request?.Dispose();
     }
 
     public override void _PhysicsProcess(double delta)
@@ -56,25 +137,29 @@ public partial class WorldMap : Control
 
     private void Reveal(World world)
     {
-        _terrain.RevealAround((Vector2I)(_player.Position / world.CellSize).Floor());
+        _terrain.RevealAround(world.PositionToCell(_player.Position));
+    }
+
+    private bool CanReceiveInput()
+    {
+        if (_world == null || GetCanvasLayerNode()?.Visible == false)
+            return false;
+
+        return Visible ? IsVisibleInTree() : !_pause.IsPaused;
     }
 
     public override void _Input(InputEvent @event)
     {
-        if (_world == null || (!Visible && _pause.IsPaused))
+        if (@event is not (InputEventKey or InputEventMouse) || !CanReceiveInput())
             return;
 
-        if (@event is InputEventKey { Pressed: true, Echo: false } key &&
-            (key.Keycode == Key.M || (Visible && key.Keycode == Key.Escape)))
+        if (GameInput.IsPressed(@event, GameInput.ToggleMap, Visible) ||
+            (Visible && GameInput.IsPressed(@event, GameInput.CloseMap, mapOpen: true)))
         {
             if (Visible)
                 _closing = true;
             else
-            {
-                _pauseRequest = _pause.Request();
                 Show();
-                QueueRedraw();
-            }
             GetViewport().SetInputAsHandled();
             return;
         }
@@ -86,17 +171,21 @@ public partial class WorldMap : Control
         if (_closing)
             return;
 
-        if (@event is InputEventMouseButton button)
+        float steps = WheelInput.Steps(@event, GameInput.MapZoomIn, GameInput.MapZoomOut, mapOpen: true);
+        if (steps != 0)
         {
-            bool inside = new Rect2(Vector2.Zero, Size).HasPoint(button.Position);
-            if (button.ButtonIndex == MouseButton.Left)
-                _dragPosition = button.Pressed && inside ? button.Position : null;
-            else if (inside && button.Pressed && button.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+            var pointer = @event is InputEventMouse mouse ? mouse.Position : GetViewport().GetMousePosition();
+            if (new Rect2(Vector2.Zero, Size).HasPoint(pointer))
             {
-                _view.ZoomAt(button.Position, WheelInput.Steps(button));
+                _view.ZoomAt(pointer, steps);
                 QueueRedraw();
                 _zoomed = true;
             }
+        }
+        else if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
+        {
+            bool inside = new Rect2(Vector2.Zero, Size).HasPoint(button.Position);
+            _dragPosition = button.Pressed && inside ? button.Position : null;
         }
         else if (@event is InputEventMouseMotion motion && _dragPosition is Vector2 previous)
         {
@@ -109,6 +198,8 @@ public partial class WorldMap : Control
     {
         if (_world == null)
             return;
+        if (_visibilityPending)
+            SyncVisibility();
         if (_terrain.UploadChanges() && Visible)
             QueueRedraw();
         if (!Visible)
@@ -117,10 +208,7 @@ public partial class WorldMap : Control
         // 关图帧仍由地图接收输入，下一物理帧再恢复世界。
         if (_closing)
         {
-            Hide();
-            ResetDrag();
-            _closing = false;
-            ReleasePause();
+            FinishClose();
             return;
         }
 

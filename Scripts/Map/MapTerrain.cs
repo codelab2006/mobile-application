@@ -14,6 +14,7 @@ public sealed class MapTerrain
     private readonly Chunk?[,] _chunks;
     private readonly Queue<Chunk> _pending = new();
     private Vector2I? _lastCell;
+    private int _detachedRevision;
 
     public MapTerrain(World world)
     {
@@ -34,6 +35,20 @@ public sealed class MapTerrain
         {
             for (int column = Math.Max(0, center.X - _radius); column <= right; column++)
                 UpdateCell(row, column, reveal: true);
+        }
+    }
+
+    public void MarkDetached() => _detachedRevision = _world.Revision;
+
+    public void RefreshChanges()
+    {
+        foreach (var chunk in _chunks)
+        {
+            if (chunk == null || !_world.HasChangesSince(chunk.Bounds, _detachedRevision))
+                continue;
+            for (int row = chunk.Bounds.Position.Y; row < chunk.Bounds.End.Y; row++)
+                for (int column = chunk.Bounds.Position.X; column < chunk.Bounds.End.X; column++)
+                    RefreshCell(row, column);
         }
     }
 

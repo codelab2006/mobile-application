@@ -33,7 +33,7 @@ public partial class TerrainCollision : StaticBody2D
 
     public void UpdateAround(World world, Vector2 position)
     {
-        var center = (Vector2I)(position / world.CellSize).Floor();
+        var center = world.PositionToCell(position);
         int height = _shapes.GetLength(0);
         int width = _shapes.GetLength(1);
         var first = center - new Vector2I(width / 2, height / 2);
@@ -47,7 +47,7 @@ public partial class TerrainCollision : StaticBody2D
                 ref var shape = ref _shapes[y, x];
                 if (solid && (_center != center || !shape.Enabled))
                 {
-                    var origin = ((Vector2)cell + Vector2.One / 2) * world.CellSize;
+                    var origin = world.CellCenter(cell);
                     ShapeOwnerSetTransform(shape.Owner, new Transform2D(0, origin));
                 }
 

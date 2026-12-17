@@ -6,17 +6,27 @@ namespace GameApplication;
 
 public partial class Game : Node2D
 {
+    private enum StartupStage { New, Loading, Initialized, Running, Failed }
+
+    private StartupStage _stage;
     private LoadingScreen _loading = null!;
     private WorldInput _input = null!;
     private Inventory _inventory = null!;
 
     public GamePause Pause { get; private set; } = null!;
 
+    // 父节点先入树，地图恢复时即可取得本次挂载的暂停管理器。
+    public override void _EnterTree() => Pause = new GamePause(GetTree());
+
     public override async void _Ready()
     {
+        // 重挂触发的 Ready 只唤醒原启动流程，不重新加载或绑定节点。
+        if (_stage != StartupStage.New)
+            return;
+
+        _stage = StartupStage.Loading;
         ProcessMode = ProcessModeEnum.Disabled;
         SetPhysicsProcess(false);
-        Pause = new GamePause(GetTree());
         try
         {
             _loading = Require<LoadingScreen>("Loading");
@@ -25,27 +35,52 @@ public partial class Game : Node2D
             _input = Require<WorldInput>("WorldInput");
             _inventory = Require<Inventory>("InventoryLayer/Inventory");
             var resources = await GameResources.LoadAsync(GetTree());
-            if (!IsInstanceValid(this) || !IsInsideTree())
+            if (!await WaitForSceneAsync())
                 return;
 
             _loading.ShowWorldCreation();
             var world = await Task.Run(() => new World());
-            if (!IsInstanceValid(this) || !IsInsideTree())
+            if (!await WaitForSceneAsync())
                 return;
 
             InitializeGameplay(nodes, world, resources);
-            // Initialize 只请求重绘，等首帧绘制完成再移除遮挡。
-            if (DisplayServer.GetName() != "headless")
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            if (IsInstanceValid(this) && IsInsideTree())
-                StartGameplay(nodes);
+            _stage = StartupStage.Initialized;
+            if (!await WaitForSceneAsync())
+                return;
+
+            StartGameplay(nodes);
+            _stage = StartupStage.Running;
         }
         catch (Exception exception)
         {
+            _stage = StartupStage.Failed;
             GD.PushError($"Failed to initialize the game. {exception}");
-            if (IsInstanceValid(this) && IsInsideTree())
+            if (await WaitForSceneAsync())
                 ShowLoadFailure();
         }
+    }
+
+    private async Task<bool> WaitForSceneAsync()
+    {
+        while (IsInstanceValid(this))
+        {
+            if (!IsInsideTree())
+            {
+                // 父节点先入树，等 Ready 才能安全使用子节点及其视口。
+                RequestReady();
+                await ToSignal(this, SignalName.Ready);
+                continue;
+            }
+
+            if (_stage != StartupStage.Initialized || DisplayServer.GetName() == "headless")
+                return true;
+
+            // Initialize 只请求重绘。离树期间的绘制不能作为世界首帧。
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            if (IsInstanceValid(this) && IsInsideTree())
+                return true;
+        }
+        return false;
     }
 
     public override void _ExitTree()
@@ -79,7 +114,7 @@ public partial class Game : Node2D
 
         nodes.Player.Initialize(world, nodes.Terrain, resources.Dust);
         nodes.Player.ApplyAppearance(resources.Appearance);
-        nodes.Map.Initialize(world, nodes.Player, Pause);
+        nodes.Map.Initialize(world, nodes.Player, () => Pause);
         var factory = new ItemFactory(resources.Items);
         var placedObjects = new PlacedObjectFactory();
         PlacedTorch.Register(placedObjects, nodes.Placements, resources.Items, factory, nodes.Lighting.PlacedLights);
@@ -112,7 +147,16 @@ public partial class Game : Node2D
 
     public override void _PhysicsProcess(double delta)
     {
-        _inventory.ApplyPendingInput();
-        _input.ApplyPendingInput();
+        try
+        {
+            _inventory.ApplyPendingInput();
+            _input.ApplyPendingInput();
+        }
+        catch
+        {
+            // 异常帧的剩余点击和长按不能在下一帧绕过动作互斥。
+            _input.ResetWorldInput();
+            throw;
+        }
     }
 }

@@ -39,6 +39,8 @@ public sealed class TerrainAtlases
                 throw new InvalidOperationException($"Undefined material {typeof(T).Name}.{value}");
 
             var texture = this[material.Atlas];
+            if (!TextureValidation.IsValid(texture))
+                throw new InvalidOperationException($"Missing or invalid terrain atlas {material.Atlas} for {value}");
             var region = Region(material);
             using var image = texture.GetImage();
             if (image == null || !new Rect2I(Vector2I.Zero, image.GetSize()).Encloses(region))

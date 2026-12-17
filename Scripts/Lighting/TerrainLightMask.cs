@@ -11,11 +11,23 @@ public sealed class TerrainLightMask
     private bool[] _solid = [];
     private int _width;
 
+    // 限制单灯两块常驻格缓存合计不超过 8 MiB，保留边缘保护格。
+    private static readonly int MaxRadius = (2048 - 3) / 2;
+
+    public static int RadiusInCells(float radius, int cellSize)
+    {
+        float cells = radius / cellSize;
+        if (!float.IsFinite(cells) || cells <= 0 || cells > MaxRadius)
+            throw new ArgumentOutOfRangeException(nameof(radius));
+        return Mathf.CeilToInt(cells);
+    }
+
     // 额外一圈用于八邻格访问。
     public static int WidthForRadius(int radius)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(radius);
-        return checked(radius * 2 + 3);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(radius, MaxRadius);
+        return radius * 2 + 3;
     }
 
     // 复用缓冲区，返回值有效至下一次计算。
@@ -26,9 +38,11 @@ public sealed class TerrainLightMask
         int width = WidthForRadius(radius);
         if (_width != width)
         {
+            var pixels = new byte[width * width];
+            var solid = new bool[width * width];
+            _pixels = pixels;
+            _solid = solid;
             _width = width;
-            _pixels = new byte[checked(width * width)];
-            _solid = new bool[checked(width * width)];
         }
 
         var first = center - Vector2I.One * (width / 2);

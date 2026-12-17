@@ -1,5 +1,6 @@
 #if TOOLS
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 
@@ -14,6 +15,7 @@ public partial class CoreRules
 
     private static void TestPlacement(Torch torch)
     {
+        TestRemovalFailure(torch);
         var world = new World(new WorldSettings(30, 30, 16, 20));
         var placement = world.Placement;
         var point = new Vector2I(10, 10);
@@ -85,6 +87,215 @@ public partial class CoreRules
         Check(!placement.TryPlace(torch, new Vector2I(15, 19), new Vector2I(15, 24), false), "Upper cell beyond reach");
     }
 
+    private static void TestRemovalFailure(Torch torch)
+    {
+        var world = new World(new WorldSettings(12, 12, 16, 10));
+        var wall = new Vector2I(5, 5);
+        Fill(world, wall.Y, wall.X);
+        var placement = world.Placement;
+        int nodes = 0;
+        int notified = 0;
+        bool terrainUpdated = false;
+        var failure = new InvalidOperationException("Removal observer failed");
+        placement.Removed += _ => throw failure;
+        placement.BindView(_ => { nodes++; return true; }, _ => nodes--);
+        placement.Removed += _ =>
+        {
+            if (nodes == 0)
+                notified++;
+        };
+        world.CellChanged += (_, _) => terrainUpdated = true;
+        var left = wall + Vector2I.Left;
+        var right = wall + Vector2I.Right;
+        Check(placement.TryPlace(torch, left, wall, false) && placement.TryPlace(torch, right, wall, true),
+            "Shared wall before observer failure");
+        try
+        {
+            world.RemoveLayer(wall.Y, wall.X);
+            Check(false, "Removal observer error must propagate");
+        }
+        catch (InvalidOperationException error) when (error == failure)
+        {
+            Check(nodes == 0 && notified == 2 && terrainUpdated &&
+                placement.GetAt(left) == null && placement.GetAt(right) == null &&
+                placement.GetAt(left + Vector2I.Up) == null && placement.GetAt(right + Vector2I.Up) == null,
+                "All unsupported objects and views removed before observers");
+        }
+    }
+
+    private async Task TestPlacementNotification(Game game)
+    {
+        Press(Key.Key5);
+        await Tick(1);
+        var layer = game.GetNode<PlacementLayer>("Placements");
+        var placement = layer.Placement;
+        var equipment = game.GetNode<PlayerEquipment>("Player/Visual/Composite/Parts/Equipment");
+        var failure = new InvalidOperationException("First placement observer failed");
+        PlacedObject? committed = null;
+        void Fail(PlacedObject _) => throw failure;
+        void Observe(PlacedObject placed) => committed = placed;
+        void FailLater(PlacedObject _) => throw new InvalidOperationException("Later failure");
+
+        placement.Placed += Fail;
+        placement.Placed += Observe;
+        placement.Placed += FailLater;
+        try
+        {
+            Mouse(MouseButton.Right, new Vector2(856, 515));
+            Mouse(MouseButton.Right, new Vector2(760, 515));
+            game._PhysicsProcess(1.0 / 60);
+            Check(false, "Placement notification failure must propagate");
+        }
+        catch (InvalidOperationException error) when (error == failure)
+        {
+            Check(committed != null && placement.GetAt(committed.Bounds.Position) == committed &&
+                layer.GetChildCount() == 1 && Mathf.IsEqualApprox(equipment.RotationDegrees, -135),
+                "Occupancy, view, action and later notifications survive observer failure");
+        }
+        finally
+        {
+            placement.Placed -= Fail;
+            placement.Placed -= Observe;
+            placement.Placed -= FailLater;
+        }
+
+        // 换装取消动作，确保残留点击不会被动作互斥掩盖。
+        var player = game.GetNode<Player>("Player");
+        var torch = game.GetNode<Inventory>("InventoryLayer/Inventory").Equipped;
+        player.Equip(null);
+        player.Equip(torch);
+        await Tick(1);
+        Check(layer.GetChildCount() == 1 && equipment.RotationDegrees == 0, "No stale click after failure");
+        Check(placement.TryRemove(committed!.Bounds.Position), "Clean up committed placement");
+        TestCommittedUse(player, layer, (Torch)torch!, committed.Bounds.End - Vector2I.One);
+        Press(Key.Key1);
+        await Tick(1);
+    }
+
+    private static void TestCommittedUse(Player player, PlacementLayer layer, Torch original, Vector2I cell)
+    {
+        var settings = new LightSettings(80, 0.5f, 2);
+        var definition = new TorchDefinition(original.AtlasRow, original.LightColor, settings);
+        var torch = new Torch(((AtlasTexture)original.Icon).Atlas, original.Idle.Hand, definition);
+        player.Equip(torch);
+        var hand = player.GetNode<ItemLight>("TorchLight");
+        Check(torch.Settings == settings && hand.Radius == 80 && hand.Energy == 0.5f, "Torch hand settings");
+        var placement = layer.Placement;
+        bool playing = false;
+        void Switch(PlacedObject placed)
+        {
+            playing = player.IsUsingItem;
+            player.Equip(original);
+        }
+
+        placement.Placed += Switch;
+        try
+        {
+            var target = (Vector2)cell * WorldSettings.Default.CellSize;
+            Check(player.TryUseItem(target, ItemActionSlot.Secondary) && playing && !player.IsUsingItem &&
+                placement.GetAt(cell)?.Item == torch, "Post-commit equip cancels animation without rejecting use");
+            var light = layer.GetChild<PlacedTorch>(0).Light;
+            Check(light.Radius == 80 && light.Energy == 0.5f && hand.Radius == 160, "Independent placed settings");
+            player.Terrain.Remove(cell);
+            Check(placement.GetAt(cell) == null, "Editor removes placement");
+        }
+        finally
+        {
+            placement.Placed -= Switch;
+        }
+    }
+
+    private static void TestPlacementReentry()
+    {
+        var world = new World(new WorldSettings(12, 16, 16, 8));
+        var placement = world.Placement;
+        var cell = new Vector2I(4, 7);
+        var item = new Furniture();
+        var failure = new InvalidOperationException("First observer failure");
+        string order = "";
+        bool nested = false;
+        int commits = 0;
+        bool immediate = false;
+        placement.Placed += placed =>
+        {
+            if (nested)
+                return;
+            nested = true;
+            bool removed = placement.TryRemove(placed.Bounds.Position) && placement.GetAt(cell) == null;
+            immediate = removed && placement.TryPlace(item, cell, cell, false, () => commits++) &&
+                placement.GetAt(cell) != null && commits == 2;
+            throw failure;
+        };
+        placement.Placed += _ => order += "P";
+        placement.Removed += _ => throw new InvalidOperationException("Nested failure");
+        placement.Removed += _ => order += "R";
+        try
+        {
+            placement.TryPlace(item, cell, cell, false, () => commits++);
+            Check(false, "Expected placement observer failure");
+        }
+        catch (InvalidOperationException error) when (error == failure)
+        {
+            Check(order == "PRP" && immediate && placement.GetAt(cell) != null,
+                "Nested mutations commit immediately and observers receive events in order");
+        }
+        order = "";
+        Check(placement.TryPlace(item, cell + Vector2I.Right * 4, cell, false) && order == "P",
+            "Observer failure leaves the next notification batch usable");
+    }
+
+    private static void TestRestoreFailure(bool throwDuringRestore)
+    {
+        var world = new World(new WorldSettings(12, 20, 16, 6));
+        var placement = world.Placement;
+        var furniture = new Furniture();
+        var views = new HashSet<PlacedObject>();
+        var cells = new[] { new Vector2I(2, 5), new Vector2I(6, 5), new Vector2I(10, 5) };
+        foreach (var cell in cells)
+            Check(placement.TryPlace(furniture, cell, cell, false), "Existing furniture before restore");
+
+        var first = Vector2I.Zero;
+        int attempts = 0;
+        int removals = 0;
+        var failure = new InvalidOperationException("Restore callback failed");
+        bool Prepare(PlacedObject placed)
+        {
+            if (attempts == 0)
+                first = placed.Bounds.Position;
+            if (++attempts < 3)
+                return views.Add(placed);
+            if (!throwDuringRestore)
+                return false;
+
+            // 恢复中拆掉已创建对象的支撑，失败回滚不能再次清理它。
+            world.RemoveLayer(world.HorizonRow, first.X);
+            throw failure;
+        }
+
+        void Remove(PlacedObject placed)
+        {
+            removals++;
+            views.Remove(placed);
+            if (!throwDuringRestore && removals == 1)
+                throw new InvalidOperationException("Cleanup failed after removing view");
+        }
+
+        bool failed = false;
+        try
+        {
+            placement.BindView(Prepare, Remove);
+        }
+        catch (InvalidOperationException error)
+        {
+            failed = throwDuringRestore ? error == failure : error.Message == "Cannot restore placement view";
+        }
+        Check(failed && attempts == 3 && views.Count == 0 && removals == 2, "Roll back each restored view once");
+        Check((placement.GetAt(first) == null) == throwDuringRestore &&
+            world.IsSolid(world.HorizonRow, first.X) != throwDuringRestore, "Restore failure preserves terrain edits");
+        placement.BindView(views.Add, Remove);
+        Check(views.Count == (throwDuringRestore ? 2 : 3), "Rebind remaining occupancy after failure");
+    }
+
     private void TestPlacementViews()
     {
         var world = new World(new WorldSettings(10, 10, 16, 5));
@@ -131,6 +342,12 @@ public partial class CoreRules
         changeSupport = false;
         world.AddLayer(5, 3);
         Check(Place() && commits == 1 && layer.GetChildCount() == 1, "Reuse entire footprint after failure");
+        layer.Position = Vector2.Left * 2000;
+        layer._Process(0);
+        Check(!layer.GetChild<Node2D>(0).Visible, "Cull distant placement");
+        layer.Position = Vector2.Zero;
+        layer._Process(0);
+        Check(layer.GetChild<Node2D>(0).Visible, "Restore placement on camera return");
         Check(world.Placement.TryRemove(cell) && layer.GetChildCount() == 0, "Remove registered furniture");
         RemoveChild(layer);
         Check(!Place() && world.Placement.GetAt(cell) == null, "Detached layer blocks new placements");
@@ -151,6 +368,12 @@ public partial class CoreRules
         public Color LightColor => Colors.Green;
     }
 
+    private sealed class OversizedLight : ILightSource
+    {
+        public Color LightColor => Torch.YellowLight;
+        public LightSettings Settings { get; } = new(float.MaxValue, 1, 5);
+    }
+
     private sealed class SmallLight : ILightSource
     {
         public Color LightColor => Torch.YellowLight;
@@ -161,6 +384,15 @@ public partial class CoreRules
     {
         light.SetLightSource(new SmallLight());
         Check(light.Radius == 80 && light.Energy == 0.5f, "Custom light radius and energy");
+        try
+        {
+            light.SetLightSource(new OversizedLight());
+            Check(false, "Reject oversized light before changing state");
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            Check(light.Radius == 80 && light.Energy == 0.5f, "Preserve light after invalid radius");
+        }
         light.SetLightSource(torch);
         Check(light.Radius == 160 && Mathf.IsEqualApprox(light.Energy, 0.95f), "Restore default light settings");
         foreach (var source in new Torch?[] { null, torch })
@@ -180,6 +412,50 @@ public partial class CoreRules
         }
     }
 
+    private void TestLightChunks()
+    {
+        var world = new World(new WorldSettings(100, 300, 8, 80));
+        var map = new PlacedLightMap();
+        AddChild(map);
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/Ambient.gdshader") };
+        map.Initialize(world, material, new LightPalette(Colors.Green));
+        var lamp = GD.Load<PackedScene>("res://Scenes/TorchLight.tscn").Instantiate<ItemLight>();
+        AddChild(lamp);
+        lamp.Position = new Vector2(260, 100);
+        lamp.SetLightSource(new GreenLight(), map.Palette, world.CellSize);
+        map.Register(lamp);
+        var sprite = map.GetChild<Sprite2D>(1);
+        var view = new Rect2(100, 80, 100, 80);
+        map.UpdateView(view);
+        Check(sprite.Visible, "Offscreen light reaches previous chunk");
+        map.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        world.AddLayer(10, 200);
+        map.UpdateView(view);
+        Check(map.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled, "Remote edit skips light redraw");
+        Fill(world, 12, 32);
+        map.UpdateView(view);
+        Check(map.RenderTargetUpdateMode == SubViewport.UpdateMode.Once, "Offscreen mask edit redraws light");
+        map.UpdateView(new Rect2(1200, 80, 100, 80));
+        Check(!sprite.Visible, "Leaving light chunks hides old sprite");
+        map.UpdateView(new Rect2(100, 80, 500, 240));
+        Check(sprite.Visible, "Crossing multiple indexed chunks restores light");
+        map.Unregister(lamp);
+        lamp.Position = new Vector2(1500, 100);
+        map.Register(lamp);
+        map.UpdateView(view);
+        Check(!sprite.Visible && !map.GetChild<Sprite2D>(2).Visible, "Re-registration clears old chunks");
+        var nearby = new Rect2(1400, 80, 200, 80);
+        map.UpdateView(nearby);
+        map.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        Fill(world, 12, 188);
+        map.UpdateView(nearby);
+        Check(map.RenderTargetUpdateMode == SubViewport.UpdateMode.Once,
+            "Adjacent edit uses bound world's eight-unit cells far from origin");
+        map.Unregister(lamp);
+        lamp.Free();
+        map.Free();
+    }
+
     private async Task TestLights()
     {
         var world = new World(new WorldSettings(40, 180, 16, 30));
@@ -197,7 +473,7 @@ public partial class CoreRules
         var palette = new LightPalette(Torch.YellowLight, Torch.BlueLight, Torch.RedLight,
             Colors.Green, Torch.RedLight);
         Check(palette.Pages == 2, "Fourth light color requires another RGB page");
-        map.Initialize(material, palette);
+        map.Initialize(world, material, palette);
         var lights = new ItemLight[40];
         for (int i = 0; i < lights.Length; i++)
         {
@@ -213,7 +489,7 @@ public partial class CoreRules
         }
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var view = new Rect2(Vector2.Zero, viewport.Size);
-        map.UpdateView(world, view);
+        map.UpdateView(view);
         lights[0].UpdateLight(world);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -222,7 +498,7 @@ public partial class CoreRules
             Check(frame.GetPixel(100 + i * 56, 160).R > 0.3f, $"Dense lighting {i}");
         for (int i = 2; i < lights.Length; i++)
             map.Unregister(lights[i]);
-        map.UpdateView(world, view);
+        map.UpdateView(view);
         lights[0].Position = new Vector2(500, 160);
         lights[0].UpdateLight(world);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -249,7 +525,7 @@ public partial class CoreRules
         for (int y = 11; y <= 16; y++)
             for (int x = 0; x <= 20; x++)
                 Fill(world, y, x);
-        map.UpdateView(world, view);
+        map.UpdateView(view);
         lights[0].UpdateLight(world);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var blocked = viewport.GetTexture().GetImage();
@@ -262,7 +538,7 @@ public partial class CoreRules
         var red = factory.CreateRedTorch();
         lights[1].SetLightSource(red);
         map.Register(lights[1]);
-        map.UpdateView(world, view);
+        map.UpdateView(view);
         lights[0].SetLightSource(red);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var redFrame = viewport.GetTexture().GetImage();
@@ -284,7 +560,7 @@ public partial class CoreRules
         lights[2].Position = lights[1].Position;
         lights[2].SetLightSource(yellow);
         map.Register(lights[2]);
-        map.UpdateView(world, view);
+        map.UpdateView(view);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var allColors = viewport.GetTexture().GetImage();
         var mixed = allColors.GetPixel(156, 160);
@@ -298,7 +574,7 @@ public partial class CoreRules
         lights[0].Position = new Vector2(1200, 12);
         lights[0].SetLightSource(green);
         lights[0].UpdateLight(world);
-        map.UpdateView(world, view);
+        map.UpdateView(view);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var fourth = viewport.GetTexture().GetImage();
         var placedGreen = fourth.GetPixel(800, 12);
@@ -328,7 +604,7 @@ public partial class CoreRules
             map.Register(lamp);
             if (i >= samples.Length)
                 continue;
-            map.UpdateView(world, view);
+            map.UpdateView(view);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var pixels = viewport.GetTexture().GetImage();
             samples[i] = pixels.GetPixel(1008, 160);
@@ -337,7 +613,7 @@ public partial class CoreRules
         var third = samples[2].R - samples[1].R;
         GD.Print("Overlap ", samples[0].R, " ", samples[1].R, " ", samples[2].R);
         Check(second < samples[0].R && third > 0 && third < second, "Diminishing equal-light contributions");
-        map.UpdateView(world, view);
+        map.UpdateView(view);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var dense = viewport.GetTexture().GetImage();
         var many = dense.GetPixel(1008, 160);

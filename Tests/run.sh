@@ -19,7 +19,41 @@ run_scene() {
 
 run_scene .
 cat "$work/test.log"
-if grep -q 'ERROR:' "$work/test.log"; then exit 1; fi
+if grep -Eq 'ERROR:|^WARNING:' "$work/test.log"; then exit 1; fi
+
+# Godot 退出后检查整份日志，包括成功标记之后的节点清理。只允许本用例缺失资源产生的诊断。
+check_failure_log() {
+    local expected=$1 resource=${2:-} imported=${3:-}
+    local line found=0
+    while IFS= read -r line; do
+        case "$line" in
+            "ERROR: Failed to initialize the game. System.InvalidOperationException: "*"$expected"*)
+                [[ $resource != Scenes/Game.tscn ]] || return 1
+                found=$((found + 1)) ;;
+            "ERROR: Failed to start the game (CantOpen)")
+                [[ $resource == Scenes/Game.tscn ]] || return 1
+                found=$((found + 1)) ;;
+            "ERROR: Unable to open file: res://$imported."|"ERROR: Failed loading resource: res://$imported.")
+                [[ -n $imported ]] || return 1 ;;
+            "ERROR: Failed loading resource: res://$resource."|"ERROR: Error loading resource: 'res://$resource'."|\
+            "ERROR: Cannot open file 'res://$resource'."|"ERROR: Cannot load shader: res://$resource"|\
+            "ERROR: Cannot load shader include: res://$resource")
+                [[ -n $resource ]] || return 1 ;;
+            "ERROR: res://Scenes/Game.tscn:"*" - Parse Error: [ext_resource] referenced non-existent resource at: res://Scenes/Player.tscn."|\
+            "WARNING: Node './Player' was modified from inside an instance, but it has vanished.")
+                [[ $resource == Scenes/Player.tscn ]] || return 1 ;;
+            *ERROR:*|WARNING:*|*NullReferenceException*) return 1 ;;
+        esac
+    done <"$work/test.log"
+    [[ $found == 1 ]]
+}
+
+expect_failure() {
+    local mode=--expect-load-failure
+    if [[ ${2:-} == Scenes/Game.tscn ]]; then mode=--expect-scene-failure; fi
+    run_scene "$project" -- "$mode"
+    check_failure_log "$@" || { cat "$work/test.log"; exit 1; }
+}
 
 # 在临时副本中分别移走导入后的纹理，保留原工程及其缓存。
 project="$work/project"
@@ -34,12 +68,7 @@ texture_path() {
 for texture in Inventory/slot.png Inventory/inventory.png Terrain/world-fg-units.png Items/torches.png Items/torches-placed-horizontal.png Items/torches-placed-vertical.png; do
     path=$(texture_path "$texture")
     mv "$project/$path" "$work/missing.ctex"
-    run_scene "$project" -- --expect-load-failure
-    if ! grep -q "Failed to initialize the game.*Assets/$texture" "$work/test.log" ||
-        grep -q 'NullReferenceException' "$work/test.log"; then
-        cat "$work/test.log"
-        exit 1
-    fi
+    expect_failure "Assets/$texture" "Assets/$texture" "$path"
     mv "$work/missing.ctex" "$project/$path"
     echo "Missing $texture handled"
 done
@@ -48,24 +77,15 @@ done
 for texture in Items/torches.png Items/health-potions.png Items/torches-placed-horizontal.png Items/torches-placed-vertical.png; do
     path=$(texture_path "$texture")
     cp "$project/$(texture_path Inventory/inventory.png)" "$project/$path"
-    run_scene "$project" -- --expect-load-failure
-    if ! grep -q "Failed to initialize the game.*Missing item frame.*Assets/$texture" "$work/test.log" ||
-        grep -q 'NullReferenceException' "$work/test.log"; then
-        cat "$work/test.log"
-        exit 1
-    fi
+    expect_failure "Missing item frame"
+    grep -Fq "in res://Assets/$texture" "$work/test.log" || { cat "$work/test.log"; exit 1; }
     cp "$path" "$project/$path"
     echo "Incomplete $texture handled"
 done
 
 for dependency in Shaders/TorchMask.gdshaderinc Shaders/Moon.gdshader Shaders/PlacedLight.gdshader Scenes/Player.tscn Scenes/PlacedTorch.tscn; do
     mv "$project/$dependency" "$work/missing-dependency"
-    run_scene "$project" -- --expect-load-failure
-    if ! grep -q "Failed to initialize the game.*$dependency" "$work/test.log" ||
-        grep -q 'NullReferenceException' "$work/test.log"; then
-        cat "$work/test.log"
-        exit 1
-    fi
+    expect_failure "$dependency" "$dependency"
     mv "$work/missing-dependency" "$project/$dependency"
     echo "Missing $dependency handled"
 done
@@ -73,12 +93,7 @@ done
 check_scene_dependency() {
     local scene=$1 pattern=$2 expected=$3
     sed "$pattern" "$scene" >"$project/$scene"
-    run_scene "$project" -- --expect-load-failure
-    if ! grep -q "Failed to initialize the game.*$expected" "$work/test.log" ||
-        grep -q 'NullReferenceException' "$work/test.log"; then
-        cat "$work/test.log"
-        exit 1
-    fi
+    expect_failure "$expected"
     cp "$scene" "$project/$scene"
     echo "Invalid $expected handled"
 }
@@ -93,12 +108,12 @@ check_scene_dependency Scenes/Game.tscn '/^\[node name="Loading"/,$d' 'Missing L
 check_scene_dependency Scenes/Game.tscn '/^\[node name="Status"/,$d' 'Loading/Status'
 check_scene_dependency Scenes/Game.tscn '/^\[node name="Background".*parent="Loading"/,/^$/d' 'Loading/Background'
 check_scene_dependency Scenes/Game.tscn 's/name="Toggle"/name="MissingToggle"/' Toggle
+check_scene_dependency Scenes/Game.tscn 's/name="DraggedItem"/name="MissingDraggedItem"/' DraggedItem
 
 check_scene_dependency Scenes/Game.tscn 's/name="WorldInput"/name="MissingInput"/' WorldInput
 check_scene_dependency Scenes/Game.tscn 's/name="Moon"/name="MissingMoon"/' Moon
 check_scene_dependency Scenes/Player.tscn 's/name="Head"/name="MissingHead"/' Composite
 
 mv "$project/Scenes/Game.tscn" "$work/Game.tscn"
-run_scene "$project" -- --expect-scene-failure
-grep -q 'Failed to start the game' "$work/test.log" || { cat "$work/test.log"; exit 1; }
+expect_failure "Failed to start the game" Scenes/Game.tscn
 echo "Missing Game.tscn handled"

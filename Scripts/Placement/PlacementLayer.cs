@@ -6,9 +6,22 @@ namespace GameApplication;
 
 public partial class PlacementLayer : Node2D
 {
-    private readonly Dictionary<PlacedObject, Node2D> _nodes = [];
+    // 按左上格归组，合并完整包围盒以覆盖跨区块物体。
+    private sealed class Chunk
+    {
+        public Dictionary<PlacedObject, Node2D> Nodes { get; } = [];
+        public Rect2 Bounds { get; set; }
+        public bool Active { get; set; }
+    }
+
+    private readonly Dictionary<Vector2I, Chunk> _chunks = [];
+    private Rect2? _lastView;
     private PlacedObjectFactory _factory = null!;
     private World? _world;
+
+#if TOOLS
+    public WorldPlacement Placement => _world!.Placement;
+#endif
 
     public void Initialize(World world, PlacedObjectFactory factory)
     {
@@ -29,23 +42,12 @@ public partial class PlacementLayer : Node2D
     private void BindView()
     {
         // 离树时光源已注销，支撑也可能改变。以现有占用为准重建节点。
-        ClearNodes();
-        try
-        {
-            _world!.Placement.BindView(TryAddPlacement, RemovePlacement);
-        }
-        catch
-        {
-            ClearNodes();
-            throw;
-        }
-    }
-
-    private void ClearNodes()
-    {
-        foreach (var node in _nodes.Values)
-            node.Free();
-        _nodes.Clear();
+        foreach (var chunk in _chunks.Values)
+            foreach (var node in chunk.Nodes.Values)
+                node.Free();
+        _chunks.Clear();
+        _lastView = null;
+        _world!.Placement.BindView(TryAddPlacement, RemovePlacement);
     }
 
     public override void _ExitTree()
@@ -68,14 +70,24 @@ public partial class PlacementLayer : Node2D
             return false;
         }
 
-        _nodes.Add(placed, node);
+        var key = World.ChunkAt(placed.Bounds.Position);
+        var bounds = _world.CellBounds(placed.Bounds);
+        if (!_chunks.TryGetValue(key, out var chunk))
+            _chunks.Add(key, chunk = new Chunk { Bounds = bounds });
+        chunk.Bounds = chunk.Bounds.Merge(bounds);
+        chunk.Nodes.Add(placed, node);
+        chunk.Active = true;
+        _lastView = null;
         return true;
     }
 
     private void RemovePlacement(PlacedObject placed)
     {
-        if (_nodes.Remove(placed, out var node))
+        var key = World.ChunkAt(placed.Bounds.Position);
+        if (_chunks.TryGetValue(key, out var chunk) && chunk.Nodes.Remove(placed, out var node))
         {
+            if (chunk.Nodes.Count == 0)
+                _chunks.Remove(key);
             RemoveChild(node);
             node.QueueFree();
         }
@@ -83,16 +95,24 @@ public partial class PlacementLayer : Node2D
 
     public override void _Process(double delta)
     {
-        if (_world == null || _nodes.Count == 0)
+        if (_world == null || _chunks.Count == 0)
             return;
 
         var view = (GetGlobalTransformWithCanvas().AffineInverse() * GetViewportRect()).Grow(_world.CellSize);
-        foreach (var (placed, node) in _nodes)
+        if (_lastView == view)
+            return;
+        _lastView = view;
+        foreach (var chunk in _chunks.Values)
         {
-            var bounds = new Rect2(placed.Bounds.Position * _world.CellSize, placed.Bounds.Size * _world.CellSize);
-            bool visible = view.Intersects(bounds);
-            if (visible != node.Visible)
+            bool active = view.Intersects(chunk.Bounds);
+            if (!active && !chunk.Active)
+                continue;
+            chunk.Active = active;
+            foreach (var (placed, node) in chunk.Nodes)
             {
+                bool visible = active && view.Intersects(_world.CellBounds(placed.Bounds));
+                if (visible == node.Visible)
+                    continue;
                 node.Visible = visible;
                 node.ProcessMode = visible ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
             }

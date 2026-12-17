@@ -11,7 +11,8 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 - 手持黄、蓝、红任一火把时，右键点击世界放置一次，按住不会连放，暂不扣除道具。放置成功时立即生效并播放 3 帧动作，每秒 18 帧。放置失败不播放动作，挥动与放置互不打断。连续挥动结束帧的右键点击不会中断左键连用。同一物理帧内放置失败后，仍会尝试后续点击。拖拽道具、打开地图或开启 F7 编辑时不能放置。
 - 火把占用竖直两格。点击空位时以该格为下部，先尝试站在下方实体 FG 上，再尝试斜插在左右墙上，最后尝试挂在背景墙上。侧挂只需下部旁有实体 FG，背景墙只需下部有 BG，只有 SBG 时不能挂。直接点击实体 FG 时先试其上方两格，再试两侧。两侧均可用时优先挂在角色面对的墙面，另一侧作为备选。有水平速度时，以点击瞬间角色的实际朝向选面，点击不会让角色回头。同一物理帧内随后发生的转向不影响这次放置。例如，角色朝右移动时按下向左键并同时右键点击实体 FG，若点击时角色仍朝右、顶部无法放置且两侧均可用，火把就挂在该 FG 的左侧。
 - 点击格和所有占用格与角色所在格的横纵距离都不能超过 5 格。占用格不能越界、有实体 FG 或与任何放置物重叠。玩家可以穿过火把。按 F7 开启地形编辑，右键点击任一占用格优先拆除整个物体，保留下方的地形层。占用期间不能填入 FG，移除所依附的支撑会自动拆除火把，暂不掉落物品。
-- [WorldPlacement](Scripts/Placement/WorldPlacement.cs) 按 [IPlaceable 和 PlacementDefinition](Scripts/Placement/PlacementDefinition.cs) 检查尺寸、附着面和占用。每个占用格指向同一个放置物。[PlacementLayer](Scripts/Placement/PlacementLayer.cs) 管理节点生命周期和可见性。首次绑定后，显示层离树或释放期间禁止新放置，已有占用仍会随支撑移除。重新绑定时按剩余占用重建节点和光源，不重复触发放置事件。未绑定过显示层的纯规则世界可独立运行。游戏场景先创建显示节点，初始化期间拒绝嵌套放置，随后复查原位置的支撑和占用。只有复查通过才提交占用并通知订阅方。未注册的物品不能放置。初始化异常或复查失败时清理节点和光源，不留下占用，也不撤销回调已完成的地形编辑。新增放置物时通过 [PlacedObjectFactory](Scripts/Placement/PlacedObjectFactory.cs) 的 `Register<TItem, TNode>` 注册具体道具类型、场景和初始化逻辑。[PlacedTorch](Scripts/Placement/PlacedTorch.cs) 负责注册火把场景、缓存动画帧、播放火焰和管理光源。[ItemUseAction.Place](Scripts/Items/ItemUseAction.cs) 可用于主操作或次操作，复用已有的动作播放和取消规则。
+- [WorldPlacement](Scripts/Placement/WorldPlacement.cs) 负责提交占用和移除物体。[PlacementRules](Scripts/Placement/PlacementRules.cs) 按 [IPlaceable 和 PlacementDefinition](Scripts/Placement/PlacementDefinition.cs) 选择候选位置、检查距离、占用和支撑。每个占用格指向同一个放置物。[PlacementLayer](Scripts/Placement/PlacementLayer.cs) 管理节点生命周期，按左上格所在的 32 × 32 格区块筛选可见物体，跨区块物体按完整范围判断。移除同一支撑上的多个物体时，先清空全部占用并清理显示，再逐一通知。放置、移除、地形和装备变更统一通过 [CommitNotifications](Scripts/App/CommitNotifications.cs) 通知。订阅者抛出异常后仍按顺序通知其余订阅者，保留已提交的状态，最后传播首个异常。首次绑定后，显示层离树或释放期间禁止新放置，已有占用仍会随支撑移除。重新绑定时按剩余占用重建节点和光源，不重复触发放置事件。若重新绑定失败，逐一回滚本次已恢复且尚未移除的显示对象，保留现有占用和回调完成的地形编辑，最后传播原始异常。未绑定过显示层的纯规则世界可独立运行。游戏场景先创建显示节点，初始化期间拒绝嵌套放置，随后复查原位置的支撑和占用。复查通过后先提交占用和放置动作，再触发 `Placed`。通知失败时保留物体和动作，若订阅者换装，仍按换装规则取消动作。未注册的物品不能放置。初始化异常或复查失败时清理节点和光源，不留下占用，也不撤销回调已完成的地形编辑。新增放置物时通过 [PlacedObjectFactory](Scripts/Placement/PlacedObjectFactory.cs) 的 `Register<TItem, TNode>` 注册具体道具类型、场景和初始化逻辑。[PlacedTorch](Scripts/Placement/PlacedTorch.cs) 负责注册火把场景、缓存动画帧、播放火焰和管理光源。[ItemUseAction.Place](Scripts/Items/ItemUseAction.cs) 可用于主操作或次操作，复用已有的动作播放和取消规则。
+- 同一个世界的 `Placed` 和 `Removed` 事件按变更提交顺序通知。回调中再次放置或移除时，占用、显示和动作立即更新，嵌套事件在当前批次之后派发。例如放置回调立即拆除物体时，所有放置订阅者先收到放置事件，随后才通知移除订阅者。嵌套事件中发生的订阅异常由最外层操作在通知完毕后传播。
 - [放置火把](Scenes/PlacedTorch.tscn) 使用直立与侧挂图集，火焰每 0.18 秒一帧，打开地图时暂停。与手持火把共用 [光源场景](Scenes/TorchLight.tscn) 和遮挡规则。侧挂时光心随火焰镜像。[PlacedLightMap](Scripts/Lighting/PlacedLightMap.cs) 在独立视口中叠加每盏放置火把的光，避免同一地形节点可接收的点光源数量限制。
 - 黄、蓝、红光分别计算强度。同色火把重叠时，距离和遮挡相同的每一把新火把带来的增亮逐渐减小，密集放置时仍保留原有光色。手持光与放置光共用这套规则，三种光色按各自的强度混合。单把火把沿用原来的距离衰减、160 单位照明半径和穿墙规则。
 
@@ -43,7 +44,8 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 - [道具栏](Scripts/Inventory/Inventory.cs) 默认显示第一排 10 格快捷栏，选中第一格。按 `~` 所在键或点击右侧背包图标，展开或收起全部 60 格。
 - 按 `1`～`9`、`0` 或滚动鼠标滚轮切换快捷格，`0` 对应第十格。按滚轮实际幅度切换，向上选前一格，向下选后一格，首尾循环。小数位移可跨物理帧累计，暂停或应用失焦时清空。[InventoryInput](Scripts/Inventory/InventoryInput.cs) 负责预览和结算输入，每个物理帧先取数字键对应的最右格，再累计滚轮位移，最后依次处理槽位点击。只有点击世界时的道具与最终装备一致，才会触发道具动作。
-- 点击道具栏不会编辑地形。`Ctrl` + 滚轮仍用于相机缩放。世界地图打开时道具栏不接收输入。
+- 自定义背包通过 `InventorySlots(rows, columns)` 指定正整数行列数。滚轮按实际列数循环，数字键只选择有对应按键且存在的列。越界点击和收起时对非首行的点击会被忽略。`Preview` 与 `ApplyInput` 收到越界目标列时抛出 `ArgumentOutOfRangeException`，保留已入队的合法点击。
+- 背包离树时清空未结算的按键、滚轮余量和槽位点击，保留已选槽位、物品及拖拽状态。重新挂载后恢复视口尺寸监听，拖拽图标跟随当前指针。点击道具栏不会编辑地形。`Ctrl` + 滚轮仍用于相机缩放。世界地图打开时道具栏不接收输入。
 
 ### v0.0.15
 
@@ -65,7 +67,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.13
 
-- 按 `M` 开关[世界地图](Scripts/Map/WorldMap.cs)，也可按 `Esc` 关闭。打开时暂停角色、昼夜和地形编辑。地图通过 [GamePause](Scripts/App/GamePause.cs) 请求暂停，关图或移除地图时释放自己的请求。其他界面可通过同一个 `game.Pause.Request()` 获取暂停请求，关闭时调用 `Dispose()`。最后一个请求释放后恢复原有暂停状态。地图会保留上次的缩放和查看位置。
+- 按 `M` 开关[世界地图](Scripts/Map/WorldMap.cs)，也可按 `Esc` 关闭。打开时暂停角色、昼夜和地形编辑。地图通过 [GamePause](Scripts/App/GamePause.cs) 请求暂停，关图或移除地图时释放自己的请求。外部调用地图的 `Show()`、`Hide()` 或切换地图层显隐时，地图根据实际可见性同步暂停，隐藏时结束拖动。地图层隐藏期间忽略地图快捷键。临时隐藏地图层后再显示，原本打开的地图会恢复并重新请求暂停。若隐藏前已按 `M` 或 `Esc` 请求关图，则立即完成关闭，恢复地图层时保持关闭。正常按键关图时仍会拦截当帧的游戏输入。若暂停通知中隐藏地图，或恢复通知中重新打开地图，地图会在本次暂停请求或释放结束后按实际显隐再同步一次。若回调继续反复切换，下一帧再处理，避免循环调用。其他界面可通过同一个 `game.Pause.Request()` 获取暂停请求，关闭时调用 `Dispose()`。最后一个请求释放后恢复原有暂停状态。地图会保留上次的缩放和查看位置。重新挂载时恢复地形与失焦监听，补刷离树期间变化的已探索区域。若地图仍打开，会重新请求暂停。已加载的整个 `Game` 离树时会释放本次挂载的全部暂停请求，重新入树时创建新的暂停管理器。旧请求不会影响新暂停，其他界面需要通过当前的 `game.Pause` 重新申请。
 - 滚轮以鼠标位置为中心缩放，每格调整为原来的 1.25 倍或其倒数，从全图概览到每格 12 像素。按住左键拖动平移，同帧滚轮优先。地图能完整显示的方向自动居中。[MapView](Scripts/Map/MapView.cs) 负责缩放、平移、边界和坐标转换。
 - 金色方块标记玩家，黑色表示未探索。玩家移动时以所在格为中心，向上下左右各揭开 7 格，覆盖 15 × 15 格区域，探索记录保留至本次游戏结束。[地图区块](Scripts/Map/MapTerrain.cs) 按需创建，每格对应一个纹理像素，已探索区域会同步地形编辑。
 
@@ -75,20 +77,20 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.11
 
-- [天空层](Scripts/Sky/SkyBackground.cs) 保持世界宽高比，宽高均至少为逻辑视口的两倍。默认视口为 1600 × 960，天空为 6720 × 1920，地平线位于 Y = 960。天空按世界相机在两轴上的滚动进度产生视差，日月大小不随世界相机缩放变化。
+- [天空层](Scripts/Sky/SkyBackground.cs) 保持世界宽高比，宽高均至少为逻辑视口的两倍。默认视口为 1600 × 960，天空为 6720 × 1920，地平线位于 Y = 960。自定义世界的地平线行号为 0 时，天空背景统一使用当前地平线颜色。天空按世界相机在两轴上的滚动进度产生视差，日月大小不随世界相机缩放变化。
 - [太阳](Shaders/Sun.gdshader) 在 04:30 升起、19:30 落下，[月亮](Shaders/Moon.gdshader) 从 19:30 运行到次日 04:30。两者沿横跨整个天空的半椭圆升落，最高点距地平线的高度为地平线 Y 坐标的 70%。日月随高度变色，升落时淡入淡出，受地形遮挡。站在出生点时，正午的太阳和午夜的月亮位于屏幕上方，向上飞行可看到它们。
 
 ### v0.0.10
 
 - [昼夜循环](Scripts/Sky/DayNightCycle.cs) 从早上 6 点开始，每 24 秒未暂停的游戏时间完成一轮。天空与地平线平滑变色。环境光从凌晨 3 点开始增强，9 点至 15 点最亮，21 点至次日凌晨 3 点降至零。夜间保留深蓝色天空，未受火光照亮的角色和地形呈黑色剪影。
-- [环境光](Scripts/Lighting/WorldLighting.cs) 同时影响角色和地形，调试网格与界面保持原亮度。[地形光照](Scripts/Lighting/AmbientLightMap.cs) 从接触空气的地块向周围八个方向传播，FG 比背景墙衰减更快。挖掘和建造会更新光照。
+- [环境光](Scripts/Lighting/WorldLighting.cs) 同时影响角色和地形，调试网格与界面保持原亮度。[地形光照](Scripts/Lighting/AmbientLightMap.cs) 从接触空气的地块向周围八个方向传播，FG 比背景墙衰减更快。挖掘和建造会更新光照。世界按 32 × 32 格记录最近编辑版本，环境光和单灯遮罩会复用未受编辑影响的缓存。
 
 ### v0.0.9
 
 - [Player](Scenes/Player.tscn) 使用 `CharacterBody2D` 和 23 × 53 的矩形碰撞体。[PlayerVisual](Scripts/Player/PlayerVisual.cs) 以各部件的整数像素中心为基准，将头、躯干、双手和双腿绘制到单层 140 × 140 的透明 `SubViewport`，再显示合成纹理。待机和腾空使用固定姿势，跑动使用 8 帧循环，随速度从每秒 16 帧加快至 24 帧。
-- [PlayerAppearance](Scripts/Player/PlayerAppearance.cs) 组合头、躯干、普通手臂、跑动手臂和腿部贴图。调用 `Player.ApplyAppearance()` 可在运行时切换整套外观，保留当前动作和朝向。
+- [PlayerAppearance](Scripts/Player/PlayerAppearance.cs) 组合头、躯干、普通手臂、跑动手臂和腿部贴图。调用 `Player.ApplyAppearance()` 可在运行时切换整套外观，保留当前动作、朝向、装备和手持光源。切换前检查所有部件，任一贴图缺失、已释放或宽高为零时抛出 `ArgumentException`，保留原外观。
 - [Player](Scripts/Player/Player.cs) 使用固定物理帧处理碰撞，由 [PlayerMovement](Scripts/Player/PlayerMovement.cs) 计算速度。起步速度为 50，水平加速度为 100，重力加速度为 600，起跳时向上增加 360 的速度，同一物理帧仍叠加重力和按住 W 时的向上加速度。水平和竖直速度分别限制在每秒 800 个世界单位以内。
-- [PlayerCollision](Scripts/Player/PlayerCollision.cs) 负责支撑复查、台阶和移动碰撞。[TerrainCollision](Scripts/Terrain/TerrainCollision.cs) 只为玩家附近的 FG 实体和世界边界启用碰撞体。初始化时根据角色尺寸、速度上限、物理帧率、台阶高度和碰撞边距计算覆盖范围。头顶有足够空间时可以自动迈上一格高的台阶。无法在玩家体内放置 FG，移除脚下的全部支撑后会下落，同一物理帧也无法从已移除的地块起跳。下落时编辑远处地形不会让角色提前起跳。
+- [PlayerCollision](Scripts/Player/PlayerCollision.cs) 负责支撑复查、台阶和移动碰撞。[TerrainCollision](Scripts/Terrain/TerrainCollision.cs) 只为玩家附近的 FG 实体和世界边界启用碰撞体。初始化时根据角色尺寸、速度上限、物理帧率、台阶高度和碰撞边距计算覆盖范围。头顶有足够空间时可以自动迈上一格高的台阶。无法在玩家体内放置 FG，移除脚下的全部支撑后会下落，同一物理帧也无法从已移除的地块起跳。道具动作完成回调先于碰撞更新执行，因此回调移除脚下支撑时也不能起跳。下落时编辑远处地形不会让角色提前起跳。重新挂载时，仅对上次移动结束时已接地的角色复查脚下支撑，支撑仍在即可在首个物理帧起跳。
 
 | 按键 | 操作 |
 | --- | --- |
@@ -100,6 +102,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 ### v0.0.8
 
 - 按 `F7` 开启地形编辑后，左键点击同一空格依次添加 SBG（深灰褐色）、BG（泥土）、FG（泥土）。再点一次，前景泥土替换为石块。已有的前景泥土也可直接点成石块。前景图集的下一格没有已定义材料时，点击无效。
+- [TerrainEditor](Scripts/Terrain/TerrainEditor.cs) 统一处理玩家发起的地形编辑。F7 和道具回调可通过 `player.Terrain.Advance(cell)` 逐层添加或升级地块，通过 `player.Terrain.Remove(cell)` 优先拆除放置物。角色占用格允许添加背景层，禁止填入或升级 FG。底层 `World` API 仍支持独立的地形生成与规则测试。
 - 每次点击只改变一层，按住鼠标不会连续编辑。右键按 FG、BG、SBG 的顺序移除，右键点击石块直接移除前景。清除 SBG 后显示天空，地下同样适用。
 - [World](Scripts/World/World.cs) 的 `TryAddLayer` 和 `TryRemoveLayer` 通过 [TerrainLayer](Scripts/Terrain/TerrainLayer.cs) 传入或取回单层材料，只有操作成功才通知订阅方。[WorldUnit](Scripts/World/WorldUnit.cs) 仍保存完整的三层数据。BG 和 FG 均可指定泥土或石块。例如，已有 SBG 和 BG 时可调用 `world.TryAddLayer(row, column, TerrainLayer.Foreground(UnitFG.Stone))`。
 
@@ -116,7 +119,7 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.5
 
-- [World](Scripts/World/World.cs) 默认创建 1200 行、4200 列的地图，按 `world[行, 列]` 读取 [WorldUnit](Scripts/World/WorldUnit.cs)，行列均从 0 开始。
+- [World](Scripts/World/World.cs) 默认创建 1200 行、4200 列的地图，按 `world[行, 列]` 读取 [WorldUnit](Scripts/World/WorldUnit.cs)，行列均从 0 开始。格坐标的 X 为列、Y 为行。使用 `World.PositionToCell` 向下取整得到格坐标，`CellToPosition`、`CellCenter` 和 `CellBounds` 分别返回左上角、中心和世界坐标范围。
 
 - [WorldSettings](Scripts/World/WorldSettings.cs) 指定行数、列数、每格尺寸和地平线行号。[WorldGenerator](Scripts/World/WorldGenerator.cs) 生成初始地块，初始版本为 0。可通过 `new World(new WorldSettings(100, 200, 16, horizonRow: 40))` 创建自定义世界。默认地形如下表所示。
 
@@ -131,14 +134,17 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 
 ### v0.0.3
 
-- [Game](Scripts/App/Game.cs) 通过 [GameResources](Scripts/App/GameResources.cs) 并行加载 SBG、BG、FG 三张地形图集、五张默认角色贴图、灰尘贴图、五张云图集、背包格子与开关图标和[道具资源](Scripts/Items/ItemResources.cs)，显示「Loading resources...」。全部加载成功后才在后台创建 `World`，提示切换为「Creating world...」。加载期间使用全屏黑色背景，所有模块初始化且世界首帧绘制完成后，统一启用物理处理、输入和背包显示，再隐藏加载层。启动前检查角色碰撞体、外观部件、装备、火把光源纹理、背包和天空节点。初始化失败时保持游戏禁用，保留遮挡并显示「Failed to load the game.」。[LoadingScreen](Scripts/App/LoadingScreen.cs) 管理加载提示，加载层、背景或提示节点缺失时会补建错误界面。游戏场景无法打开时，主菜单显示相同提示。
+- [Game](Scripts/App/Game.cs) 通过 [GameResources](Scripts/App/GameResources.cs) 并行加载 SBG、BG、FG 三张地形图集、五张默认角色贴图、灰尘贴图、五张云图集、背包格子与开关图标和[道具资源](Scripts/Items/ItemResources.cs)，显示「Loading resources...」。全部加载成功后才在后台创建 `World`，提示切换为「Creating world...」。加载期间使用全屏黑色背景，所有模块初始化且世界首帧绘制完成后，统一启用物理处理、输入和背包显示，再隐藏加载层。加载中临时移除 `Game` 时保留已完成的加载结果，重新挂载后等子节点就绪再继续，不重复创建世界或绑定背包。启动前检查角色碰撞体、外观部件、装备、火把光源纹理、背包和天空节点。初始化失败时保持游戏禁用，保留遮挡并显示「Failed to load the game.」。[LoadingScreen](Scripts/App/LoadingScreen.cs) 管理加载提示，加载层、背景或提示节点缺失时会补建错误界面。游戏场景无法打开时，主菜单显示相同提示。
 - [ItemResources](Scripts/Items/ItemResources.cs) 按 `ItemAtlas` 对应的路径并行加载道具图集和共用手部贴图，[ItemFactory](Scripts/Items/ItemFactory.cs) 创建道具实例，[DefaultInventory](Scripts/Inventory/DefaultInventory.cs) 配置初始槽位。道具图集默认每帧 32 × 32，也可以指定帧尺寸。创建道具时统一检查图标和动画所需的行列是否在图集范围内。
 - [SwingToolDefinition](Scripts/Items/SwingToolDefinition.cs) 配置铁剑、铁镐、铁斧和铁锤的图集、行号、帧尺寸、缩放、待机握姿、跑动握姿和挥动姿势。复用已有图集时，可以直接调用 `factory.CreateSwingTool(new SwingToolDefinition(ItemAtlas.Axes, row: 1, scale: 1.2f))` 创建第二行的变体，无需新增子类。
-- [Item](Scripts/Items/Item.cs) 保存显示配置，具体道具通过 `UseAction` 和 `SecondaryAction` 提供主、次动作，通过 `GetAction(ItemActionSlot)` 统一查询，默认无动作。[火把](Scripts/Items/Torch.cs) 还通过 [ILightSource](Scripts/Items/ILightSource.cs) 提供光色。[TorchDefinition](Scripts/Items/TorchDefinition.cs) 集中定义图集行和光色，`ItemFactory.CreateTorch` 按定义创建火把。[Game](Scripts/App/Game.cs) 创建 [LightPalette](Scripts/Lighting/LightPalette.cs)，手持光、放置光和初始装备校验共用这份调色板。默认调色板按 `TorchDefinition.All` 的顺序合并重复光色，每三种独立光色共用一个 RGB 分区。新增火把时在 `TorchDefinition` 中定义并加入 `All`，可复用现有图集行。第四种独立光色会自动增加分区，无需修改 Shader。分区纵向排列，纹理高度随分区数量增加，受设备纹理尺寸上限约束。
-- [ItemLight](Scripts/Lighting/ItemLight.cs) 通过 `ILightSource` 读取光色和 `LightSettings`。默认半径为 160 个世界单位，强度为 0.95，最多穿过 5 格实体。其他发光道具可以覆写 `Settings`，复用已有光色或在游戏初始化时注册新光色。放置光在注册时记录位置、光色、尺寸和强度，移动或调整配置前先注销，调整后重新注册。
-- 初始背包在填充前检查所有发光道具。未注册光色会在修改光源前被拒绝。[InventorySlots](Scripts/Inventory/InventorySlots.cs) 管理选中格和物品。绑定背包后，`Player.Equip(item)` 会替换当前快捷格的道具。玩家接受装备后才提交槽位变更，拒绝时保留原选中格、物品和拖拽状态。`EquipmentChanged` 只通知已经提交的结果，订阅方的异常会向调用方传播，已提交的装备和槽位保持一致。
-- [ItemUseAction](Scripts/Items/ItemUseAction.cs) 定义动作旋转中心、手部位置、道具姿势、逐帧角度、帧率、长按规则和完成回调。`RestartOnClick` 默认关闭。开启后再次点击同一动作会重新验证开始条件，成功时从首帧使用新目标，失败则继续原动作。长按连用由 `RepeatWhileHeld` 独立控制。[PlayerItemUse](Scripts/Player/PlayerItemUse.cs) 管理装备切换、使用请求和 [ItemUsePlayback](Scripts/Items/ItemUsePlayback.cs) 的播放进度，自然结束时将 [ItemUseContext](Scripts/Items/ItemUseContext.cs) 中的使用者、起始目标坐标和目标格传给回调。换装取消时不触发完成回调。开始回调中换装或取消也会阻止旧动作继续播放。连用请求只在当前物理帧有效，松键、移入背包或应用失焦后，当前动作播完即停止。角色外观与装备节点只读取动作进度。
-- [Game](Scripts/App/Game.cs) 在每个物理帧先结算道具栏，再由 [WorldInput](Scripts/Input/WorldInput.cs) 按顺序处理世界点击，使用点击时记录的道具、目标、主次操作和编辑模式。每次使用和长按连用前都核对当前装备。动作回调换装后，旧道具的剩余点击和长按不会触发新道具。切换 F7 只停止长按，保留同一物理帧中已记录的点击。[WorldCamera](Scripts/World/WorldCamera.cs) 管理相机边界、固定和缩放。
+- [Item](Scripts/Items/Item.cs) 保存显示配置，具体道具通过 `UseAction` 和 `SecondaryAction` 提供主、次动作，通过 `GetAction(ItemActionSlot)` 统一查询，默认无动作。[火把](Scripts/Items/Torch.cs) 还通过 [ILightSource](Scripts/Items/ILightSource.cs) 提供光色。[TorchDefinition](Scripts/Items/TorchDefinition.cs) 集中定义图集行、光色和可选的 `LightSettings`，`ItemFactory.CreateTorch` 按定义创建火把。[Game](Scripts/App/Game.cs) 创建 [LightPalette](Scripts/Lighting/LightPalette.cs)，手持光、放置光和初始装备校验共用这份调色板。默认调色板按 `TorchDefinition.All` 的顺序合并重复光色，每三种独立光色共用一个 RGB 分区。新图集行和新光色需在初始化前加入 `TorchDefinition.All`。复用已注册的行和光色时，可直接调用 `factory.CreateTorch(new TorchDefinition(0, Torch.YellowLight, new LightSettings(80, 0.5f, 2)))`。手持和放置共用该定义的半径、强度和穿墙深度。第四种独立光色会自动增加分区，无需修改 Shader。分区纵向排列，纹理高度随分区数量增加，受设备纹理尺寸上限约束。
+- [ItemLight](Scripts/Lighting/ItemLight.cs) 通过 `ILightSource` 读取光色和 `LightSettings`。默认半径为 160 个世界单位，强度为 0.95，最多穿过 5 格实体。遮罩半径向上取整后最多 1022 格，两块常驻格数组合计不超过 8 MiB。手持和放置火把按实际格尺寸校验半径，超限时保留原光源。其他发光道具可以覆写 `Settings`，复用已有光色或在游戏初始化时注册新光色。放置光在注册时记录位置、光色、尺寸和强度，移动或调整配置前先注销，调整后重新注册。[PlacedLightMap](Scripts/Lighting/PlacedLightMap.cs) 在 `Initialize(world, ambient, palette)` 时绑定所属世界，注册和 `UpdateView(view)` 都使用该世界的格尺寸、坐标转换及编辑版本。放置光按照明范围登记到覆盖的 32 × 32 格区块，相机移动时仅筛选视野涉及的区块。视野固定且编辑未影响可见灯遮罩包围范围内的区块时，跳过光照视口重绘。
+- 初始背包填充和运行时换装前，`Item.ValidateDisplay()` 检查图标、默认动画的每一帧、待机和可选跑动握姿的手部贴图，检查握姿和道具的位置、偏移、角度是否为有限数，并要求缩放为有限正数。[TextureValidation](Scripts/App/TextureValidation.cs) 对 `AtlasTexture` 逐层检查底图、区域范围和有效尺寸。区域某一轴的尺寸为零时按底图该轴的完整尺寸校验。显示配置无效时保留原装备、光源和动作进度。初始背包在填充前检查所有发光道具。未注册光色会在修改光源前被拒绝。[InventorySlots](Scripts/Inventory/InventorySlots.cs) 管理选中格和物品。绑定背包后，`Player.Equip(item)` 会替换当前快捷格的道具。玩家接受装备后才提交槽位变更，拒绝时保留原选中格、物品和拖拽状态。首次绑定或换装期间，角色更新外观可能同步触发 Godot 信号。装备接收方返回前，同一背包忽略信号回调发起的槽位写入、槽位点击、数字键和滚轮选格请求，不改变预览，也不延后补执行。提交前已有的滚轮余量保留。提交后的 `EquipmentChanged` 按同一背包内的提交顺序通知。订阅者再次换装时，装备和槽位立即更新，嵌套通知排在当前通知之后。事件参数表示该次提交的装备，最新装备可读取 `Equipped`。最外层操作在全部通知完成后传播首个订阅异常。
+- [ItemUseAction](Scripts/Items/ItemUseAction.cs) 定义动作旋转中心、手部位置、道具姿势、逐帧角度、帧率和长按规则。构造动作时检查姿势、旋转中心、手部位置和每一帧角度，拒绝 `NaN` 和无穷值。动作保存已校验的角度副本，修改原数组不会改变播放内容。`RestartOnClick` 默认关闭。开启后再次点击同一动作会重新验证开始条件，成功时从首帧使用新目标，失败则继续原动作。长按连用由 `RepeatWhileHeld` 独立控制。
+- [ItemUseEffect](Scripts/Items/ItemUseEffect.cs) 封装开始条件、效果提交和自然完成回调，可传给不同的动作。原有 `tryBegin`、`completed` 参数和 `ItemUseAction.Place` 等工厂仍然可用。自行提交效果时，在提交点同步调用一次 `start` 尝试启动动画，并返回实际提交结果。普通动作在动画启动时提交，放置在世界占用写入时提交。
+- `Player.TryUseItem` 返回本次使用是否已提交。开始条件失败、动作互斥或普通动作开始前被换装取消时返回 `false`。放置已提交后，即使 `Placed` 订阅者立即换装取消动画，仍返回 `true`。通知异常仍按原约定传播。用 `Player.IsUsingItem` 查询当前是否有道具动作正在播放。
+- [PlayerItemUse](Scripts/Player/PlayerItemUse.cs) 管理装备切换、使用请求和 [ItemUsePlayback](Scripts/Items/ItemUsePlayback.cs) 的播放进度，自然结束时将 [ItemUseContext](Scripts/Items/ItemUseContext.cs) 中的使用者、起始目标坐标和目标格传给回调。完成回调抛出异常时仍会结算本帧碰撞并刷新姿势，清除本帧连用请求后传播异常。换装取消时不触发完成回调。开始回调中换装或取消也会阻止旧动作继续播放。连用请求只在当前物理帧有效，松键、移入背包或应用失焦后，当前动作播完即停止。暂停、失焦和离树会清除待执行的连用请求，完成回调中打开地图也不会触发下一次使用。角色外观与装备节点只读取动作进度。
+- [Game](Scripts/App/Game.cs) 在每个物理帧先结算道具栏，再由 [WorldInput](Scripts/Input/WorldInput.cs) 按顺序处理世界点击，使用点击时记录的道具、目标、主次操作和编辑模式。每次使用和长按连用前都核对当前装备。动作回调换装后，旧道具的剩余点击和长按不会触发新道具。物理帧输入结算抛出异常时，丢弃本帧尚未执行的世界点击并停止世界按键的长按跟踪，避免下一帧补执行。切换 F7 只停止长按，保留同一物理帧中已记录的点击。[WorldCamera](Scripts/World/WorldCamera.cs) 管理相机边界、固定和缩放。
 
 ### v0.0.2
 
@@ -188,6 +194,22 @@ GameApplication 是一款面向手机的 2D 沙盒游戏，使用 Godot 和 C# �
 ./godot --editor --path .
 ```
 
+### 输入映射
+
+正式玩法通过 [InputMap](project.godot) 绑定默认键鼠操作。可在项目设置的「输入映射」里调整绑定。
+
+| 操作 | 动作名 |
+| --- | --- |
+| 移动、上升、跳跃 | `move_left`、`move_right`、`rise`、`jump` |
+| 使用道具 | `use_primary`、`use_secondary` |
+| 背包与快捷格 | `toggle_inventory`、`select_slot_1` 至 `select_slot_10`、`previous_slot`、`next_slot` |
+| 世界相机缩放 | `zoom_in`、`zoom_out` |
+| 地图 | `toggle_map`、`close_map`、`map_zoom_in`、`map_zoom_out` |
+
+目前只支持键盘和鼠标，关闭触摸模拟鼠标。[GameInput](Scripts/Input/GameInput.cs) 集中定义动作名，优先匹配当前界面中修饰键完全一致的绑定。没有精确匹配时，在可用绑定中优先选择要求修饰键最多的组合，同级沿用原处理顺序。例如主操作绑定 `Q`、次操作绑定 `Ctrl + Q` 时，按 `Ctrl + Shift + Q` 只执行次操作。地图打开时只比较地图操作。测试可向视口投递键盘和鼠标事件。键盘测试默认同时填写逻辑和物理键码。仅提供 `Keycode` 时，`GameInput` 在匹配副本中用它补齐 `PhysicalKeycode`，保留原始事件和修饰键。已有物理键码时按原键位匹配。调试键保持独立。
+
+[PlayerInput](Scripts/Input/PlayerInput.cs) 记录移动、跳跃和上升按键。`Space` 和 `W` 在两次物理更新之间按下并松开时，仍会在下一物理帧尝试起跳一次。没有地面支撑或正在方向键微调时，该请求直接失效。松开后的 `W` 不再提供持续上升加速度。暂停、失焦或离树时清空按压状态和待处理的起跳请求。[WorldInput](Scripts/Input/WorldInput.cs) 分别跟踪主次操作，同一操作绑定多个键鼠按键时，各按键独立记录按下时的道具。结算后只保留与最终装备一致的长按来源，最后一个有效按键松开后停止连用。同帧临时预览其他道具再切回时，原有长按仍然有效。主次动作都支持连用时，当前动作优先，短按另一键不会中断连用。松开当前键后，仍按住的另一操作可在当前动作结束后启动。
+
 ### 运行与调试
 
 - **火把光心**　调试构建按 `P` 开关光心标记，默认关闭。黑边红点标出手持和放置火把的实际光源中心。
@@ -214,14 +236,24 @@ Linux 下完成资源导入后，在项目根目录运行 `bash Tests/run.sh`。
 
 脚本构建 Debug 工程，在无头模式下以 1600 × 960、固定 60 帧运行 [核心规则测试场景](Tests/CoreRules.tscn)。游戏输入由独立的 `SubViewport` 接收。无头模式隔离桌面焦点变化，测试主动发送失焦通知检查长按清理。测试失败时返回非零退出码。
 
-- [基础规则](Tests/CoreRules.cs) 覆盖默认与自定义世界、工具默认配置和变体、道具图集越界、昼夜、地块通知、背包交换、动作目标、重复点击重启与失败保护、开始回调中换装、回调换装后的同帧点击和长按、无效光色导致的背包交换回滚、提交后通知异常、地图暂停、连续挥动衔接、长按时进出背包和手持照明。
-- [输入](Tests/CoreRules.Input.cs) 覆盖多格和小数滚轮、同帧按键与槽位点击、连续点击的目标和朝向、静止和垂直运动时点击及长按转向、水平运动时点击保持朝向、同帧反向移动时按点击朝向选面、同帧切换 F7、放置失败或动作互斥时转身、相机和地图缩放锚点、多个暂停请求的释放顺序和地图移除。
-- [物理与灰尘](Tests/CoreRules.Physics.cs) 覆盖起跳速度增量、不同角色宽度的碰撞范围、落地前编辑地形、支撑变化、微调离开平台、台阶、头顶空间、高速碰撞、世界四边和灰尘池复用。
+- [基础规则](Tests/CoreRules.cs) 覆盖加载中离树与重挂、挥动时切换外观及无效贴图拒绝后的状态保护、无效道具显示配置下的装备和动作保护、非有限姿势及动画角度校验、默认与自定义世界、工具默认配置和变体、道具图集越界和已释放图集、昼夜、地块通知、背包交换、首次绑定与换装期间的重入保护、动画帧资源变化信号触发的二次换装及键鼠选格、滚轮余量保护、动作目标、重复点击重启与失败保护、开始回调中换装、回调换装后的同帧点击和长按、无效光色导致的背包交换回滚、提交后通知异常、地图暂停、连续挥动衔接、长按时进出背包和手持照明。
+- [输入](Tests/CoreRules.Input.cs) 覆盖地图外部显隐与暂停请求、暂停与恢复通知中切换地图显隐、隐藏地图层时的快捷键和关图请求、合成键码和不同键盘布局、多格和小数滚轮、同帧按键与槽位点击、连续点击的目标和朝向、静止和垂直运动时点击及长按转向、水平运动时点击保持朝向、同帧反向移动时按点击朝向选面、同帧切换 F7、放置失败或动作互斥时转身、相机和地图缩放锚点、多个暂停请求的释放顺序、游戏重挂首帧起跳和地图移除。
+- [物理与灰尘](Tests/CoreRules.Physics.cs) 覆盖起跳速度增量、重挂前后支撑变化、不同角色宽度的碰撞范围、落地前编辑地形、支撑变化、微调离开平台、台阶、头顶空间、高速碰撞、世界四边和灰尘池复用。
 - [地形与光照](Tests/CoreRules.Terrain.cs) 覆盖材料放置与回收、透明图块校验、地图缩放边界、探索和编辑同步、火光穿墙与绕墙、光心所在实体格免衰减。
 - [放置](Tests/CoreRules.Placement.cs) 覆盖 FG 和 BG 附着、朝向优先、异种物品跨格占用、未注册、初始化失败或支撑改变后的原地重试、嵌套放置保护、放置层退出和重挂、光源半径与强度切换、无效光色的状态保护、距离、支撑移除、黄、蓝、红三色火把、动作互斥和暂停。
-- 在临时副本中分别模拟两张背包贴图、前景地形图集、手持和放置火把图集、月亮与放置光照 Shader、共用的 `TorchMask.gdshaderinc`、放置火把场景、玩家场景、游戏场景、加载界面及必要子节点缺失，以及火把光源纹理缺失、火把和药瓶图集尺寸不足、碰撞形状为空或类型错误，检查失败提示与输入禁用状态。
+- 在临时副本中分别模拟两张背包贴图、前景地形图集、手持和放置火把图集、月亮与放置光照 Shader、共用的 `TorchMask.gdshaderinc`、放置火把场景、玩家场景、游戏场景、加载界面及必要子节点缺失，以及火把光源纹理缺失、火把和药瓶图集尺寸不足、碰撞形状为空或类型错误，检查失败提示与输入禁用状态。脚本在 Godot 退出后核对完整日志，只允许当前故障对应的加载诊断，成功标记之后出现的意外错误也会导致测试失败。
 
-有桌面图形环境时，运行 `./godot --fixed-fps 60 res://Tests/CoreRules.tscn` 运行桌面渲染测试，读取实际像素验证石块覆盖泥土、单灯径向衰减、同色叠加、三色混光、第四种测试光色与分区边界、40 盏灯同时照明、独立遮挡和最后一盏放置灯的移除。完整规则和输入回归通过 `bash Tests/run.sh` 运行。
+有桌面图形环境时，运行 `./godot --fixed-fps 60 res://Tests/CoreRules.tscn` 运行桌面渲染测试，读取实际像素验证常规天空渐变和地平线行号为 0 时的背景色、石块覆盖泥土、单灯径向衰减、同色叠加、三色混光、第四种测试光色与分区边界、40 盏灯同时照明、独立遮挡和最后一盏放置灯的移除。完整规则和输入回归通过 `bash Tests/run.sh` 运行。
+
+补充回归覆盖完成回调开图、提交后换装的返回值与动画状态、自定义火把的手持和放置光照、空图集与嵌套区域校验、非法槽位输入、两列和十二列背包滚轮循环，以及地形编辑对玩家占用和拆除顺序的处理。
+
+新增回归覆盖短按起跳、空中请求失效、长按连续起跳、整个游戏场景重挂时的暂停恢复、嵌套换装的通知顺序和异常恢复、背包离树和重新挂载、同帧切装预览与多按键长按、多个修饰键的匹配优先级、放置回调嵌套移除和重新放置的通知顺序、放置通知异常后的动作和点击队列、多个订阅者抛错时的通知顺序、非默认格尺寸下的光照刷新、移除通知异常、道具完成回调移除支撑、地图重新挂载和离树期间的编辑、超大光照半径、区块边界、坐标转换、键鼠输入、主次操作独立长按、完成回调异常恢复、放置光跨区块显示和远处编辑跳过重绘，以及放置显示恢复中途失败时的回滚和重试。
+
+构建 Debug 后可单独运行 [CPU 基准测试](Tests/CoreRules.Benchmark.cs)。测试分别测量 100、1000、10000 个放置物的静止及移动视野检查，以及注册 1、40、100、1000、10000 盏灯时的移动视野检查和远处编辑更新（含环境光）。超出前 100 盏的灯全部放在视野外。每组预热 10 次，取接下来 100 次的平均耗时，不含节点创建、GPU 绘制和帧等待。
+
+```bash
+./godot --headless --fixed-fps 60 res://Tests/CoreRules.tscn -- --benchmark
+```
 
 ### README 维护
 

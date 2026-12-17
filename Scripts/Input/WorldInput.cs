@@ -17,9 +17,38 @@ public partial class WorldInput : Node2D
         public bool Editing { get; } = editing;
     }
 
-    // 转向跟踪两个世界按键，只有允许连用的道具才记录重复动作。
-    private MouseButtonMask _worldButtons;
-    private WorldClick? _held;
+    // 转向与连用分别记录。换装只取消连用，仍按住的键可继续控制朝向。
+    private sealed class HeldAction(ItemActionSlot slot)
+    {
+        private readonly Dictionary<InputButton, Item> _sources = [];
+
+        public bool Clicked { get; set; }
+
+        public void Press(InputButton button, Item? item)
+        {
+            if (item?.GetAction(slot) is { RepeatWhileHeld: true })
+                _sources[button] = item;
+        }
+
+        public void Release(InputButton button) => _sources.Remove(button);
+
+        public void Apply(Player player, Inventory inventory, Vector2? target)
+        {
+            // 预览装备可能在同帧内切回。仅在槽位和点击回调结算后淘汰不匹配的来源。
+            foreach (var (button, item) in _sources)
+                if (item != inventory.Equipped)
+                    _sources.Remove(button);
+
+            if (_sources.Count != 0 && target is Vector2 point)
+                player.HoldItem(point, slot, Clicked);
+        }
+
+        public void Reset() => _sources.Clear();
+    }
+
+    private readonly HashSet<InputButton> _pressed = [];
+    private readonly HeldAction _primary = new(ItemActionSlot.Primary);
+    private readonly HeldAction _secondary = new(ItemActionSlot.Secondary);
     private readonly Queue<WorldClick> _clicks = new();
     private bool _editMode;
 
@@ -30,7 +59,9 @@ public partial class WorldInput : Node2D
         _inventory = inventory;
     }
 
-    private void ResetWorldInput()
+    private HeldAction Held(ItemActionSlot slot) => slot == ItemActionSlot.Primary ? _primary : _secondary;
+
+    public void ResetWorldInput()
     {
         StopHolding();
         _clicks.Clear();
@@ -38,36 +69,35 @@ public partial class WorldInput : Node2D
 
     private void StopHolding()
     {
-        _worldButtons = 0;
-        _held = null;
+        _pressed.Clear();
+        _primary.Reset();
+        _secondary.Reset();
     }
 
     public override void _Notification(int what)
     {
         // 地图暂停时可能收不到松键事件。保留当前动画，关图后需重新按下才能连用。
-        if (what == NotificationPaused || what == NotificationApplicationFocusOut)
+        if (what == NotificationPaused || what == NotificationApplicationFocusOut || what == NotificationExitTree)
             ResetWorldInput();
     }
 
-    private static ItemActionSlot? GetSlot(MouseButton button) => button switch
+    private static ItemActionSlot? GetSlot(InputEvent input)
     {
-        MouseButton.Left => ItemActionSlot.Primary,
-        MouseButton.Right => ItemActionSlot.Secondary,
-        _ => null
-    };
-
-    private static MouseButtonMask ButtonMask(ItemActionSlot slot) =>
-        slot == ItemActionSlot.Primary ? MouseButtonMask.Left : MouseButtonMask.Right;
+        if (GameInput.IsPressed(input, GameInput.UsePrimary))
+            return ItemActionSlot.Primary;
+        if (GameInput.IsPressed(input, GameInput.UseSecondary))
+            return ItemActionSlot.Secondary;
+        return null;
+    }
 
     public override void _Input(InputEvent @event)
     {
-        // 即使在 UI 上松开也要停止连用，保留两次物理更新之间的短点击。
-        if (@event is not InputEventMouseButton { Pressed: false } release || GetSlot(release.ButtonIndex) is not { } slot)
+        // 即使在 UI 上松开、或修饰键先松开，也按原按键清理长按。
+        if (_pressed.Count == 0 || @event.IsPressed() || InputButton.From(@event) is not { } button)
             return;
-
-        _worldButtons &= ~ButtonMask(slot);
-        if (slot == _held?.Slot)
-            _held = null;
+        _pressed.Remove(button);
+        _primary.Release(button);
+        _secondary.Release(button);
     }
 
     public void ApplyPendingInput()
@@ -82,7 +112,7 @@ public partial class WorldInput : Node2D
         }
 
         var bounds = new Rect2(0, 0, _world.Width, _world.Height);
-        bool clickedHeldSlot = false;
+        _primary.Clicked = _secondary.Clicked = false;
         while (_clicks.TryDequeue(out var click))
         {
             if (!bounds.HasPoint(click.Target))
@@ -93,30 +123,28 @@ public partial class WorldInput : Node2D
                 ApplyEdit(_world, click);
             else if (click.Item != null && click.Item == _inventory.Equipped)
             {
-                clickedHeldSlot |= click.Slot == _held?.Slot;
+                Held(click.Slot).Clicked = true;
                 _player.TryUseItem(click.Target, click.Slot);
             }
         }
 
-        // 开始回调可以换装，旧按键不能把连用请求传给新道具。
-        if (_held?.Item != _inventory.Equipped)
-            _held = null;
-
-        if (_worldButtons == 0 || GetHeldTarget(bounds) is not Vector2 current)
+        if (_pressed.Count == 0)
             return;
 
-        _player.FaceTarget(current);
-        if (_held is { } held)
-            _player.HoldItem(current, held.Slot, clickedHeldSlot);
+        var current = GetHeldTarget(bounds);
+        if (current is Vector2 point)
+            _player.FaceTarget(point);
+        _primary.Apply(_player, _inventory, current);
+        _secondary.Apply(_player, _inventory, current);
     }
 
     private void ApplyEdit(World world, WorldClick click)
     {
-        var cell = (Vector2I)(click.Target / world.CellSize).Floor();
+        var cell = world.PositionToCell(click.Target);
         if (click.Slot == ItemActionSlot.Primary)
-            world.AdvanceEdit(cell.Y, cell.X, allowForeground: !_player.OverlapsCell(cell));
-        else if (!world.Placement.TryRemove(cell))
-            world.RemoveLayer(cell.Y, cell.X);
+            _player.Terrain.Advance(cell);
+        else
+            _player.Terrain.Remove(cell);
     }
 
     private Vector2? GetHeldTarget(Rect2 bounds)
@@ -145,22 +173,22 @@ public partial class WorldInput : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_world == null || @event is not InputEventMouseButton { Pressed: true } click)
-            return;
-
-        if (GetSlot(click.ButtonIndex) is not { } slot)
+        if (_world == null || InputButton.From(@event) is not { } button ||
+            !@event.IsPressed() || @event.IsEcho() || GetSlot(@event) is not { } slot)
             return;
 
         GetViewport().SetInputAsHandled();
         var (item, dragging) = _inventory.PreviewInput();
-        if (dragging || !GetViewportRect().HasPoint(click.Position))
+        var pointer = @event is InputEventMouse mouse ? mouse.Position : GetViewport().GetMousePosition();
+        if (dragging || !GetViewportRect().HasPoint(pointer) ||
+            (@event is not InputEventMouse && GetViewport().GuiGetHoveredControl() != null))
             return;
 
-        var point = MakeCanvasPositionLocal(click.Position);
+        var point = MakeCanvasPositionLocal(pointer);
         var command = new WorldClick(item, point, slot, _editMode);
         _clicks.Enqueue(command);
-        _worldButtons |= ButtonMask(slot);
-        if (!_editMode && item?.GetAction(slot) is { RepeatWhileHeld: true })
-            _held = command;
+        _pressed.Add(button);
+        if (!_editMode)
+            Held(slot).Press(button, item);
     }
 }

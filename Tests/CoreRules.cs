@@ -1,5 +1,6 @@
 #if TOOLS
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 
@@ -13,11 +14,18 @@ public partial class CoreRules : Node
     {
         try
         {
+            if (Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--benchmark"))
+            {
+                RunBenchmark();
+                GetTree().Quit();
+                return;
+            }
             bool expectFailure = Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--expect-load-failure");
             GetWindow().Size = new Vector2I(1600, 960);
             // 桌面失焦会向整棵场景树广播通知。输入和物理回归固定在无头环境运行。
             if (DisplayServer.GetName() != "headless")
             {
+                await TestSkyRendering();
                 await TestTerrainRendering();
                 await TestLights();
                 GD.Print("Terrain rendering passed");
@@ -76,6 +84,7 @@ public partial class CoreRules : Node
                 Check(night.GetPixel(860, 515).R > 0.08f && night.GetPixel(1100, 515).R < 0.01f,
                     "Placed torch illuminates nearby terrain after switching equipment");
                 GD.Print("Placed lighting passed");
+                await TestLoadingReattach();
                 GetTree().Quit();
                 return;
             }
@@ -103,12 +112,24 @@ public partial class CoreRules : Node
                 TestMapView();
                 await TestTerrainRendering();
                 TestDayNight();
+                TestActionNumbers();
                 TestPlayback(game.GetNode<Player>("Player"));
                 await TestGame(game, inventory);
+                await TestHeldSources(game);
+                await TestInventoryReattach(inventory);
+                await TestDualActions(game, inventory);
+                await TestPauseDuringCompletion(game, inventory);
+                await TestPlacementNotification(game);
+                await TestModifiers(game, inventory);
                 await TestInput(game, inventory);
+                TestRestoreFailure(false);
+                TestRestoreFailure(true);
                 TestPlacementViews();
+                TestPlacementReentry();
+                TestLightChunks();
                 await TestPlacementInput(game, inventory);
                 await TestFacing(game, inventory);
+                await TestViewportMovement(game);
                 await TestPause(game);
                 using (game.Pause.Request())
                 {
@@ -116,6 +137,7 @@ public partial class CoreRules : Node
                     await Tick(2);
                     Check(!GetTree().Paused, "Game exit releases outstanding pauses");
                 }
+                await TestLoadingReattach();
                 await TestPhysics();
             }
             GD.Print("Core rules passed");
@@ -126,6 +148,29 @@ public partial class CoreRules : Node
             GD.PushError(exception.ToString());
             GetTree().Quit(1);
         }
+    }
+
+    private async Task TestLoadingReattach()
+    {
+        var game = GD.Load<PackedScene>("res://Scenes/Game.tscn").Instantiate<Game>();
+        AddChild(game);
+        var loading = game.GetNode<CanvasLayer>("Loading");
+        Check(loading.Visible && !game.CanProcess(), "Loading blocks gameplay");
+        RemoveChild(game);
+        // 让异步加载在离树期间完成，等待启动流程请求下次 Ready。
+        ulong deadline = Time.GetTicksMsec() + 5000;
+        while (game.IsNodeReady() && Time.GetTicksMsec() < deadline)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Check(!game.IsNodeReady(), "Detached startup requests a fresh Ready");
+        AddChild(game);
+        deadline = Time.GetTicksMsec() + 5000;
+        while (loading.Visible && Time.GetTicksMsec() < deadline)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Check(!loading.Visible && game.CanProcess() && game.GetNode<Inventory>("InventoryLayer/Inventory").Equipped is Blade
+            && game.GetNode<TerrainCollision>("TerrainCollision").GetShapeOwners().Length == 35,
+            "Loading resumes and initializes gameplay once after reattachment");
+        game.Free();
+        GD.Print("Loading reattachment passed");
     }
 
     private static async Task TestTools()
@@ -151,6 +196,9 @@ public partial class CoreRules : Node
         ExpectMissingFrame(() => factory.CreateSwingTool(new SwingToolDefinition(ItemAtlas.Axes, row: int.MaxValue)));
         using var shortAtlas = new GradientTexture2D { Width = 128, Height = 32 };
         ExpectMissingFrame(() => Torch.CreateBlue(shortAtlas, hands.Raised));
+        var releasedAtlas = new GradientTexture2D();
+        releasedAtlas.Dispose();
+        ExpectMissingFrame(() => Torch.CreateYellow(releasedAtlas, hands.Raised));
         using var twoRows = new GradientTexture2D { Width = 128, Height = 64 };
         ExpectMissingFrame(() => Torch.CreateRed(twoRows, hands.Raised));
         ExpectMissingFrame(() => new HealthPotion(shortAtlas, hands.Extended, hands.Flexed, PotionSize.Large));
@@ -281,6 +329,10 @@ public partial class CoreRules : Node
         playback.Advance(0.5f);
         playback.Advance(0.5f);
         Check(swings == 2 && playback.Current == null, "Released before completion");
+        playback.RequestUse(swing, next, true);
+        playback.StopRepeating();
+        Check(playback.Current == swing && playback.Advance(1) && playback.Current == null,
+            "Stop repeating preserves the active animation and clears its queued repeat");
         var cancel = new ItemUseAction(default, true, 1, [10], _ => playback.Cancel());
         playback.TryStart(cancel, context);
         playback.RequestUse(cancel, next, true);
@@ -292,8 +344,43 @@ public partial class CoreRules : Node
             !playback.Advance(1) && completed == 1, "Cancellation during start wins");
     }
 
+    private static void TestSlotBounds(Item item)
+    {
+        var slots = new InventorySlots(1, 2);
+        slots.SetItem(0, 1, item);
+        slots.QueueClick(1, 0, true);
+        slots.QueueClick(-1, 0, true);
+        slots.QueueClick(0, 2, false);
+        Check(!slots.HasClicks, "Invalid clicks never enter the queue");
+        slots.QueueClick(0, 1, false);
+        try
+        {
+            slots.ApplyInput(2);
+            Check(false, "Reject invalid selection");
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            Check(slots.Selected == 0 && slots.HasClicks, "Keep valid input on invalid selection");
+        }
+        slots.ApplyInput(0);
+        slots.ApplyInput(0);
+        Check(slots.Selected == 0 && !slots.HasClicks && slots.Dragged == null, "Clicks consumed once");
+
+        var input = new InventoryInput();
+        using var wheel = new InputEventMouseButton { ButtonIndex = MouseButton.WheelUp, Pressed = true };
+        using var key = new InputEventKey { Keycode = Key.Key3, Pressed = true };
+        Check(!input.QueueSelection(key, slots), "Ignore unaddressable shortcut");
+        input.QueueWheel(wheel, slots);
+        Check(input.Preview(slots).Equipped == item && input.Apply(slots) && slots.Selected == 1,
+            "Wheel wraps at actual slot count");
+        var wide = new InventorySlots(1, 12);
+        input.QueueWheel(wheel, wide);
+        Check(input.Apply(wide) && wide.Selected == 11, "Wheel reaches columns beyond numeric bindings");
+    }
+
     private static void TestSlots(Item first, Item second)
     {
+        TestSlotBounds(first);
         var slots = new InventorySlots(2, 2);
         slots.SetItem(0, 0, first);
         slots.SetItem(1, 1, second);
@@ -309,6 +396,241 @@ public partial class CoreRules : Node
         slots.QueueClick(0, 1, false);
         slots.ApplyInput(0);
         Check(slots.Selected == 1 && slots.Equipped == first && slots.Dragged == null, "Select then place");
+    }
+
+    private static void TestEquipmentCommit(Item first, Item second)
+    {
+        var slots = new InventorySlots(1, 2);
+        slots.SetItem(0, 0, first);
+        slots.SetItem(0, 1, second);
+        bool nested = false;
+        int calls = 0;
+        slots.BindEquipment(item =>
+        {
+            calls++;
+            if (nested)
+                return;
+            nested = true;
+            slots.SetItem(0, 0, second);
+            slots.QueueClick(0, 1, false);
+            slots.ApplyInput(1);
+            nested = false;
+        });
+        Check(calls == 1 && !slots.HasClicks && slots.Selected == 0 && slots.Equipped == first, "Binding rejects nested writes");
+        slots.SetItem(0, 0, null);
+        Check(calls == 2 && slots.Selected == 0 && slots.Equipped == null, "Direct commit rejects nested selection");
+        slots.ApplyInput(1);
+        Check(calls == 3 && slots.Selected == 1 && slots[0, 0] == null && slots.Equipped == second,
+            "Selection rejects nested slot replacement");
+    }
+
+    private async Task TestEquipmentSignal(Player player, Inventory inventory, PlayerEquipment equipment)
+    {
+        var blade = inventory.Equipped;
+        Press(Key.Key2);
+        await Tick(1);
+        var pick = inventory.Equipped;
+        Press(Key.Key1);
+        await Tick(1);
+        var sprite = equipment.GetNode<AnimatedSprite2D>("Item");
+        bool triggered = false;
+        void OnFramesChanged()
+        {
+            if (triggered)
+                return;
+            triggered = true;
+            player.Equip(pick);
+            Press(Key.Key2);
+            Mouse(MouseButton.WheelDown, new Vector2(900, 450), 1.5f);
+        }
+
+        var target = new Vector2(900, 450);
+        Mouse(MouseButton.WheelDown, target, 0.25f);
+        sprite.SpriteFramesChanged += OnFramesChanged;
+        try
+        {
+            Press(Key.Key5);
+            await Tick(1);
+            Check(triggered && inventory.Equipped is Torch torch && sprite.SpriteFrames == torch.Frames
+                && player.GetNode<ItemLight>("TorchLight").IsLit, "Frame signal cannot interrupt torch equip");
+        }
+        finally
+        {
+            sprite.SpriteFramesChanged -= OnFramesChanged;
+        }
+        var equipped = inventory.Equipped;
+        Check(inventory.PreviewInput().Equipped == equipped, "Nested input cannot change preview");
+        await Tick(2);
+        Check(inventory.Equipped == equipped, "Nested key and wheel are not replayed next tick");
+        Mouse(MouseButton.WheelDown, target, 0.5f);
+        await Tick(1);
+        Check(inventory.Equipped == equipped, "Nested wheel leaves no fractional steps");
+        Mouse(MouseButton.WheelDown, target, 0.25f);
+        await Tick(1);
+        Check(inventory.Equipped is Torch blue && blue.LightColor == Torch.BlueLight,
+            "Wheel fraction received before commit survives");
+
+        Press(Key.Key1);
+        await Tick(1);
+        Check(inventory.Equipped == blade, "Frame signal preserves previous slot");
+    }
+
+    private static void TestEquipmentReentry(Item first, Item second)
+    {
+        var slots = new InventorySlots(1, 2);
+        slots.SetItem(0, 0, first);
+        slots.SetItem(0, 1, second);
+        var observed = new List<Item?>();
+        var failure = new InvalidOperationException("Nested observer failed");
+        bool returned = false;
+        slots.EquipmentChanged += item =>
+        {
+            if (item == second)
+            {
+                slots.ApplyInput(0);
+                returned = true;
+            }
+            else if (item == first)
+                throw failure;
+        };
+        slots.EquipmentChanged += observed.Add;
+        try
+        {
+            slots.ApplyInput(1);
+            Check(false, "Expected nested observer failure");
+        }
+        catch (InvalidOperationException error) when (error == failure)
+        {
+            Check(returned && slots.Equipped == first && observed is [var a, var b] && a == second && b == first,
+                "Nested equipment notifications finish in commit order before failure propagates");
+        }
+        slots.SetItem(0, 0, null);
+        Check(observed.Count == 3 && observed[2] == null, "Equipment notifications recover after failure");
+    }
+
+    private static void TestActionNumbers()
+    {
+        static void Reject(Func<ItemUseAction> create)
+        {
+            try
+            {
+                create();
+                Check(false, "Invalid action accepted");
+            }
+            catch (ArgumentException) { }
+        }
+
+        var invalid = new Vector2(float.NegativeInfinity, 0);
+        Reject(() => new ItemUseAction(new ItemPose(0, float.NaN, 0), false, 18, [0]));
+        Reject(() => new ItemUseAction(default, false, 18, [0], pivot: invalid));
+        Reject(() => new ItemUseAction(default, false, 18, [0], handPosition: invalid));
+        Reject(() => new ItemUseAction(default, false, 18, [0, float.PositiveInfinity]));
+        float[] angles = [10, 20];
+        var action = new ItemUseAction(default, false, 18, angles);
+        angles[1] = float.NaN;
+        Check(action.GetRotation(1) == 20, "Caller cannot invalidate checked angles");
+    }
+
+    private sealed class DisplayProbe(SpriteFrames frames, Texture2D icon, HoldPose idle,
+        HoldPose? run = null, float scale = 1) : Item(frames, idle, run, scale, icon: icon);
+
+    private static void TestRejectedDisplay(Player player, Inventory inventory, PlayerEquipment equipment)
+    {
+        var torch = inventory.Equipped!;
+        var light = player.GetNode<ItemLight>("TorchLight");
+        var sprite = equipment.GetNode<AnimatedSprite2D>("Item");
+        float angle = equipment.RotationDegrees;
+        using var empty = new SpriteFrames();
+        var hand = torch.Idle.Hand;
+        using var missing = new AtlasTexture { Region = new Rect2(0, 0, 32, 32) };
+        using var outside = new AtlasTexture { Atlas = hand, Region = new Rect2(hand.GetWidth(), 0, 1, 1) };
+        using var nested = new AtlasTexture { Atlas = outside };
+        using var full = new AtlasTexture { Atlas = hand };
+        using var strip = new AtlasTexture { Atlas = full, Region = new Rect2(0, 0, 0, 1) };
+        Check(TextureValidation.IsValid(full) && TextureValidation.IsValid(strip), "Default atlas dimensions");
+        var invalidPosition = new Vector2(float.NaN, 0);
+        foreach (var invalid in new DisplayProbe[]
+        {
+            new(torch.Frames, missing, torch.Idle),
+            new(torch.Frames, outside, torch.Idle),
+            new(torch.Frames, nested, torch.Idle),
+            new(torch.Frames, torch.Icon, default),
+            new(torch.Frames, torch.Icon, torch.Idle, default(HoldPose)),
+            new(torch.Frames, torch.Icon, torch.Idle, scale: float.NaN),
+            new(torch.Frames, torch.Icon, new HoldPose(hand, invalidPosition, default)),
+            new(torch.Frames, torch.Icon, torch.Idle, new HoldPose(hand, default, default, float.NegativeInfinity)),
+            new(torch.Frames, torch.Icon, new HoldPose(hand, default, default, handOffset: invalidPosition)),
+            new(torch.Frames, torch.Icon, new HoldPose(hand, default, new ItemPose(0, 0, float.NaN))),
+            new(empty, torch.Icon, torch.Idle)
+        })
+        {
+            try
+            {
+                player.Equip(invalid);
+                Check(false, "Invalid item display accepted");
+            }
+            catch (ArgumentException)
+            {
+                Check(inventory.Equipped == torch && light.Enabled && sprite.SpriteFrames == torch.Frames
+                    && equipment.RotationDegrees == angle && !player.TryUseItem(player.Position, ItemActionSlot.Primary),
+                    "Rejected display keeps the equipped torch, light and active swing");
+            }
+        }
+    }
+
+    private static void TestAppearance(Player player, Inventory inventory, PlayerEquipment equipment)
+    {
+        var visual = player.GetNode<PlayerVisual>("Visual");
+        var parts = visual.GetNode<Node2D>("Composite/Parts");
+        Texture2D Part(string name) => parts.GetNode<Sprite2D>(name).Texture;
+        var original = new PlayerAppearance(Part("Head"), Part("Body"), Part("BackHand"),
+            Part("BackRunHand"), Part("BackLeg"));
+        var torch = inventory.Equipped!;
+        float angle = equipment.RotationDegrees;
+        bool left = player.FacingLeft;
+        player.FaceTarget(player.Position + Vector2.Left);
+
+        void CheckAppearance(PlayerAppearance expected)
+        {
+            Check(Part("Head") == expected.Head && Part("Body") == expected.Body &&
+                Part("BackHand") == expected.Hand && Part("FrontHand") == expected.Hand &&
+                Part("BackRunHand") == expected.RunHand && Part("FrontRunHand") == expected.RunHand &&
+                Part("BackLeg") == expected.Leg && Part("FrontLeg") == expected.Leg &&
+                equipment.GetNode<Sprite2D>("Hand").Texture == expected.Hand, "Complete player appearance");
+            Check(player.FacingLeft && visual.FlipH && inventory.Equipped == torch &&
+                player.GetNode<ItemLight>("TorchLight").Enabled && equipment.RotationDegrees == angle,
+                "Appearance change preserves facing, torch, light and swing");
+        }
+
+        using var empty = new ImageTexture();
+        var released = new GradientTexture2D();
+        var invalidLeg = new PlayerAppearance(original.Body, original.Head, original.RunHand, original.Hand, released);
+        released.Dispose();
+        foreach (var invalid in new PlayerAppearance[]
+        {
+            new(original.Body, original.Head, null!, original.RunHand, original.Leg),
+            new(original.Body, original.Head, original.Hand, empty, original.Leg),
+            invalidLeg
+        })
+        {
+            try
+            {
+                player.ApplyAppearance(invalid);
+                Check(false, "Invalid appearance accepted");
+            }
+            catch (ArgumentException)
+            {
+                CheckAppearance(original);
+            }
+        }
+
+        var replacement = new PlayerAppearance(original.Body, original.Head, original.RunHand, original.Hand, original.Head);
+        player.ApplyAppearance(replacement);
+        CheckAppearance(replacement);
+        player.ApplyAppearance(original);
+        CheckAppearance(original);
+        if (!left)
+            player.FaceTarget(player.Position + Vector2.Right);
     }
 
     private sealed class InvalidLamp(Item source) : Item(source.Frames, source.Idle), ILightSource
@@ -350,7 +672,11 @@ public partial class CoreRules : Node
         // 提交后的订阅方失败不能单独回滚槽位，导致手持装备与背包不一致。
         var replacement = new TargetProbe(original, ItemUseAction.Swing(default));
         slots.SetItem(0, 1, replacement);
-        slots.EquipmentChanged += _ => throw new InvalidOperationException("Observer failed");
+        var failure = new InvalidOperationException("Observer failed");
+        Item? observed = null;
+        slots.EquipmentChanged += _ => throw failure;
+        slots.EquipmentChanged += item => observed = item;
+        slots.EquipmentChanged += _ => throw new InvalidOperationException("Later failure");
         void Notify(Action commit, Item expected, bool lit)
         {
             try
@@ -358,9 +684,9 @@ public partial class CoreRules : Node
                 commit();
                 Check(false, "Expected observer failure");
             }
-            catch (InvalidOperationException error) when (error.Message == "Observer failed")
+            catch (InvalidOperationException error) when (error == failure)
             {
-                Check(slots.Equipped == expected && player.GetNode<ItemLight>("TorchLight").IsLit == lit,
+                Check(observed == expected && slots.Equipped == expected && player.GetNode<ItemLight>("TorchLight").IsLit == lit,
                     "Observer failure leaves player and slots committed");
             }
         }
@@ -375,6 +701,7 @@ public partial class CoreRules : Node
         var equipment = player.GetNode<PlayerEquipment>("Visual/Composite/Parts/Equipment");
         var blade = inventory.Equipped!;
         Check(blade is Blade && blade.UseAction is { RepeatWhileHeld: true, FrameCount: 6 }, "Default blade");
+        await TestEquipmentSignal(player, inventory, equipment);
         MoveMouse(new Vector2(900, 450));
         Click(true);
         await Tick(19);
@@ -394,6 +721,8 @@ public partial class CoreRules : Node
         Check(inventory.Equipped is HealthPotion { Size: PotionSize.Large, UseAction.RepeatWhileHeld: false }
             && equipment.RotationDegrees == 0, "Switch cancels swing");
         TestSlots(blade, inventory.Equipped!);
+        TestEquipmentCommit(blade, inventory.Equipped!);
+        TestEquipmentReentry(blade, inventory.Equipped!);
         Click(true);
         await Tick(4);
         float angle = equipment.RotationDegrees;
@@ -415,10 +744,17 @@ public partial class CoreRules : Node
         await Tick(2);
         Check(player.GetNode<ItemLight>("TorchLight").Enabled && equipment.RotationDegrees < -170,
             "Torch stays lit during swing");
+        TestRejectedDisplay(player, inventory, equipment);
+        TestAppearance(player, inventory, equipment);
+        await Tick(3);
+        Check(Mathf.IsEqualApprox(equipment.RotationDegrees, -145), "Rejected display preserves swing progress");
         game.GetNode<WorldInput>("WorldInput").Notification((int)NotificationApplicationFocusOut);
         await Tick(20);
         Check(equipment.RotationDegrees == 0, "Focus loss clears held input");
         var torch = inventory.Equipped!;
+        player.Equip(null);
+        Check(inventory.Equipped == null && !player.GetNode<ItemLight>("TorchLight").Enabled,
+            "Unequip after appearance changes");
         var switchOnUse = new ItemUseAction(default, false, 18, [-50],
             tryBegin: context => { context.User.Equip(torch); return true; });
         player.Equip(new TargetProbe(torch, switchOnUse));
@@ -454,8 +790,8 @@ public partial class CoreRules : Node
 
     private void Press(Key key)
     {
-        _viewport.PushInput(new InputEventKey { Keycode = key, Pressed = true }, true);
-        _viewport.PushInput(new InputEventKey { Keycode = key }, true);
+        SendKey(_viewport, key, true);
+        SendKey(_viewport, key, false);
     }
 
     private void Click(bool pressed)

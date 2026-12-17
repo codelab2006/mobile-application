@@ -5,6 +5,7 @@ namespace GameApplication;
 
 public partial class Player : CharacterBody2D
 {
+    private readonly PlayerInput _input = new();
     private readonly PlayerMovement _movement = new();
     private PlayerVisual _visual = null!;
     private ItemLight _handLight = null!;
@@ -17,6 +18,7 @@ public partial class Player : CharacterBody2D
     private InventorySlots? _slots;
     private PlayerItemUse _itemUse = null!;
 
+    public TerrainEditor Terrain { get; private set; } = null!;
     public bool FacingLeft { get; private set; }
 
     public override void _Ready()
@@ -40,6 +42,7 @@ public partial class Player : CharacterBody2D
         _world = world;
         _itemUse = new PlayerItemUse(this, _visual, _handLight, world.CellSize);
         _collision = new PlayerCollision(this, shape, terrain, world, _movement.MaxSpeed);
+        Terrain = new TerrainEditor(world, OverlapsCell);
         _dust.Initialize(dustTexture);
     }
 
@@ -48,14 +51,27 @@ public partial class Player : CharacterBody2D
         _visual.ApplyAppearance(appearance);
     }
 
-    public void ValidateEquipment(Item? item) => _handLight.ValidateSource(item as ILightSource);
+    public void ValidateEquipment(Item? item)
+    {
+        item?.ValidateDisplay();
+        _handLight.ValidateSource(item as ILightSource, _world.CellSize);
+    }
 
     public void BindInventory(InventorySlots slots)
     {
         if (_slots != null)
             throw new InvalidOperationException("Player inventory already bound");
-        slots.BindEquipment(_itemUse.Equip);
+        // 首次同步装备时，信号回调也必须经过同一个背包的提交保护。
         _slots = slots;
+        try
+        {
+            slots.BindEquipment(_itemUse.Equip);
+        }
+        catch
+        {
+            _slots = null;
+            throw;
+        }
     }
 
     // 绑定背包后，动作回调中的换装也必须同步当前快捷格。
@@ -67,10 +83,10 @@ public partial class Player : CharacterBody2D
             _slots.SetItem(0, _slots.Selected, item);
     }
 
-    public bool TryPlace(IPlaceable item, Vector2I cell)
+    public bool TryPlace(IPlaceable item, Vector2I cell, Action? onCommitted = null)
     {
-        var player = (Vector2I)(Position / _world.CellSize).Floor();
-        return _world.Placement.TryPlace(item, cell, player, FacingLeft);
+        var player = _world.PositionToCell(Position);
+        return _world.Placement.TryPlace(item, cell, player, FacingLeft, onCommitted);
     }
 
     public void FaceTarget(Vector2 target)
@@ -87,6 +103,9 @@ public partial class Player : CharacterBody2D
         _visual.FlipH = left;
     }
 
+    public bool IsUsingItem => _itemUse?.IsPlaying == true;
+
+    // 返回本次使用是否提交。提交后的通知可能已经换装并取消动画。
     public bool TryUseItem(Vector2 target, ItemActionSlot slot) => _itemUse.TryUse(target, slot);
 
     public void HoldItem(Vector2 target, ItemActionSlot slot, bool clicked) => _itemUse.Hold(target, slot, clicked);
@@ -102,14 +121,44 @@ public partial class Player : CharacterBody2D
 
     public bool OverlapsCell(Vector2I cell) => _collision.OverlapsCell(cell);
 
+    public override void _Input(InputEvent @event)
+    {
+        if (_world != null)
+            _input.Update(@event);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationPaused || what == NotificationApplicationFocusOut || what == NotificationExitTree)
+        {
+            _input.Reset();
+            _itemUse?.StopRepeating();
+        }
+    }
+
     public override void _PhysicsProcess(double delta)
     {
-        float direction = Input.GetAxis("move_left", "move_right");
+        float direction = _input.Direction;
         UpdatePixelStep();
-        _collision.UpdateTerrain();
         float dt = (float)delta;
-        bool handChanged = _itemUse.Advance(dt);
+        // 完成回调可能在提交地形变化后抛出异常，仍需结算碰撞并刷新动作姿势。
+        bool handChanged = true;
+        try
+        {
+            handChanged = _itemUse.Advance(dt);
+        }
+        finally
+        {
+            UpdateMovement(direction, dt, handChanged);
+        }
+    }
+
+    private void UpdateMovement(float direction, float dt, bool handChanged)
+    {
+        // 完成回调可能移除脚下支撑，碰撞体必须反映本帧最终地形。
+        _collision.UpdateTerrain();
         var previousFeet = _collision.Feet;
+        bool jump = _input.ConsumeJump();
         if (_arrowHeld)
         {
             if (handChanged)
@@ -120,7 +169,7 @@ public partial class Player : CharacterBody2D
 
         bool wasGrounded = _collision.HasSupport();
         Velocity = _movement.NextVelocity(Velocity, direction,
-            wasGrounded, Input.IsActionPressed("jump"), Input.IsActionPressed("rise"), dt);
+            wasGrounded, jump, _input.Rise, dt);
         _collision.Move(wasGrounded, dt);
         // 顶墙时即使按住移动键，水平速度也可能为零，此时保留点击朝向。
         if (Velocity.X != 0 && direction != 0)

@@ -45,26 +45,29 @@ public partial class ItemLight : PointLight2D
 
     public void ValidateTexture()
     {
-        if (Texture == null || Texture.GetWidth() <= 0 || Texture.GetHeight() <= 0)
+        if (!TextureValidation.IsValid(Texture))
             throw new InvalidOperationException("TorchLight requires a valid texture");
     }
 
     private int ColorIndex(Color color, LightPalette? palette) =>
         (palette ?? _palette ?? throw new InvalidOperationException("Missing light palette")).IndexOf(color);
 
-    public void ValidateSource(ILightSource? source)
+    public void ValidateSource(ILightSource? source, int? cellSize = null)
     {
-        if (source != null)
-            ColorIndex(source.LightColor, null);
+        if (source == null)
+            return;
+        ColorIndex(source.LightColor, null);
+        TerrainLightMask.RadiusInCells(source.Settings.Radius, cellSize ?? WorldSettings.Default.CellSize);
     }
 
-    public void SetLightSource(ILightSource? source, LightPalette? palette = null)
+    public void SetLightSource(ILightSource? source, LightPalette? palette = null, int? cellSize = null)
     {
         var color = source?.LightColor;
         var settings = source?.Settings;
         int index = color.HasValue ? ColorIndex(color.Value, palette) : -1;
         if (settings != null)
         {
+            TerrainLightMask.RadiusInCells(settings.Radius, cellSize ?? WorldSettings.Default.CellSize);
             ValidateTexture();
             TextureScale = settings.Radius / (Texture.GetWidth() / 2f);
             Energy = settings.Energy;
@@ -111,16 +114,17 @@ public partial class ItemLight : PointLight2D
         if (!IsLit || _receiver == null)
             return;
 
-        var center = (Vector2I)(GlobalPosition / world.CellSize).Floor();
-        int radius = Mathf.CeilToInt(Radius / world.CellSize);
+        var center = world.PositionToCell(GlobalPosition);
+        int radius = TerrainLightMask.RadiusInCells(Radius, world.CellSize);
         int width = TerrainLightMask.WidthForRadius(radius);
-        if (_revision == world.Revision && _center == center && _width == width)
-            return;
-
-        _center = center;
-        _revision = world.Revision;
-        _width = width;
         var first = center - Vector2I.One * (width / 2);
+        if (_center == center && _width == width &&
+            !world.HasChangesSince(new Rect2I(first, Vector2I.One * width), _revision))
+        {
+            _revision = world.Revision;
+            return;
+        }
+
         var pixels = _mask.Build(world, center, radius, _wallDepth);
         using var image = Image.CreateFromData(width, width, false, Image.Format.R8, pixels);
         if (_texture == null)
@@ -133,8 +137,11 @@ public partial class ItemLight : PointLight2D
         else
             _texture.Update(image);
 
-        var origin = first * world.CellSize;
-        int size = width * world.CellSize;
+        var origin = world.CellToPosition(first);
+        float size = (float)width * world.CellSize;
         _receiver.SetShaderParameter("torch_rect", new Vector4(origin.X, origin.Y, size, size));
+        _center = center;
+        _width = width;
+        _revision = world.Revision;
     }
 }
